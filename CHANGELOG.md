@@ -5,6 +5,21 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Gemini-based clients can load gum's tool roster again. `sheets_write` declared
+  `values` as a nested array whose inner `items` had no type, and Gemini's
+  function-declaration schema rejected every request with `items.items: missing
+  field`. Cells now carry a typed `anyOf` union of string, number, boolean and
+  null, so integer, boolean and null cells keep reaching the Sheets adapter
+  unchanged under `RAW`. The schema keeps every previously accepted input,
+  including `valueInputOption` and `includeValuesInResponse`, so it measures
+  112 cl100k tokens. The §4.1 convenience budget gets one documented exception:
+  `sheets_write` alone may use up to 115 tokens, because the nested 2-D cell
+  union is required for Gemini compatibility while preserving accepted inputs.
+
 ## [2.3.3] - 2026-11-12
 
 Includes the Keychain error fix, task guides, content search, and dependency

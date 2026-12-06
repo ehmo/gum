@@ -350,8 +350,19 @@ func convenienceToolSchema(name string) json.RawMessage {
 			"additionalProperties":false
 		}`)
 	case "sheets_write":
+		// The inner array must carry a typed items schema. Gemini's OpenAPI
+		// subset rejects the whole request when a nested array stops at
+		// {"type":"array"} with no item type ("items.items: missing field"),
+		// while lenient clients silently ignore the gap. Cells are a scalar
+		// union because Sheets accepts text, numbers, booleans and null (null
+		// skips the cell), and Gemini's legacy scalar type cannot carry a JSON
+		// Schema type array, so the union is anyOf. This schema is the one
+		// documented exception to the §4.1 100-token convenience budget (see
+		// TestTierAPerToolInputSchemaBudget): the 2-D union is required for
+		// Gemini, and every accepted input, including includeValuesInResponse,
+		// stays advertised.
 		return withConfirmationFields(
-			`"spreadsheetId":{"type":"string"},"range":{"type":"string"},"values":{"type":"array","items":{"type":"array"}},"valueInputOption":{"type":"string","enum":["RAW","USER_ENTERED"]},"includeValuesInResponse":{"type":"boolean"}`,
+			`"spreadsheetId":{"type":"string"},"range":{"type":"string"},"values":{"type":"array","items":{"type":"array","items":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"null"}]}}},"valueInputOption":{"type":"string","enum":["RAW","USER_ENTERED"]},"includeValuesInResponse":{"type":"boolean"}`,
 			`["spreadsheetId","range","values"]`,
 		)
 	case "slides_get":

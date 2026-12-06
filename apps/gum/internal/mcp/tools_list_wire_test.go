@@ -157,7 +157,9 @@ func (c *wireConn) send(msg map[string]any) {
 }
 
 // rawToolsList completes the handshake and returns one raw JSON object per
-// listed tool, keys intact.
+// listed tool, keys intact. It follows nextCursor until the roster is
+// exhausted, so a caller can assert over every registered tool even if the
+// server ever paginates the list.
 func rawToolsList(t *testing.T) []map[string]json.RawMessage {
 	t.Helper()
 
@@ -167,16 +169,30 @@ func rawToolsList(t *testing.T) []map[string]json.RawMessage {
 	conn := newWireConn(t, NewServer(pairingDispatcher{}))
 	conn.handshake()
 
-	var listed struct {
-		Tools []map[string]json.RawMessage `json:"tools"`
+	var tools []map[string]json.RawMessage
+	cursor := ""
+	for {
+		params := map[string]any{}
+		if cursor != "" {
+			params["cursor"] = cursor
+		}
+		var listed struct {
+			Tools      []map[string]json.RawMessage `json:"tools"`
+			NextCursor string                       `json:"nextCursor"`
+		}
+		if err := json.Unmarshal(conn.call("tools/list", params), &listed); err != nil {
+			t.Fatalf("decode tools/list result: %v", err)
+		}
+		tools = append(tools, listed.Tools...)
+		if listed.NextCursor == "" {
+			break
+		}
+		cursor = listed.NextCursor
 	}
-	if err := json.Unmarshal(conn.call("tools/list", map[string]any{}), &listed); err != nil {
-		t.Fatalf("decode tools/list result: %v", err)
-	}
-	if len(listed.Tools) == 0 {
+	if len(tools) == 0 {
 		t.Fatal("tools/list returned nothing")
 	}
-	return listed.Tools
+	return tools
 }
 
 func TestToolsListNeverPutsNullOutputSchemaOnTheWire(t *testing.T) {
