@@ -23,6 +23,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"sort"
 	"testing"
 
@@ -69,6 +70,13 @@ func TestDocsSheetsSlidesConvenienceRouting(t *testing.T) {
 		// wantBodyField names a field that must appear inside the folded
 		// "body" object. Empty means the tool sends no body.
 		wantBodyField string
+		// wantBodyValues, when non-nil, is the exact value that must reach
+		// the kernel under wantBodyField. It pins that RAW cell types survive
+		// validation and folding without being coerced.
+		wantBodyValues any
+		// wantValueInputOption, when non-empty, is the exact top-level arg
+		// the kernel must see.
+		wantValueInputOption string
 	}{
 		{
 			tool:        "docs_get",
@@ -95,9 +103,13 @@ func TestDocsSheetsSlidesConvenienceRouting(t *testing.T) {
 		{
 			tool:          "sheets_write",
 			wantOpID:      "sheets.spreadsheets.values.update",
-			args:          `{"spreadsheetId":"SS1","range":"Sheet1!A1","values":[["x"]],"confirmed":true}`,
+			args:          `{"spreadsheetId":"SS1","range":"Sheet1!A1","values":[["text",42,true,null]],"valueInputOption":"RAW","confirmed":true}`,
 			requiredArg:   "body",
 			wantBodyField: "values",
+			// JSON numbers decode as float64. The union items schema must
+			// accept every scalar kind and leave it untouched for RAW.
+			wantBodyValues:       []any{[]any{"text", float64(42), true, nil}},
+			wantValueInputOption: "RAW",
 		},
 		{
 			tool:        "slides_get",
@@ -135,8 +147,19 @@ func TestDocsSheetsSlidesConvenienceRouting(t *testing.T) {
 			if !isObj {
 				t.Fatalf("%s: Args[%q] is %T; want map[string]any", tc.tool, tc.requiredArg, got)
 			}
-			if _, ok := body[tc.wantBodyField]; !ok {
+			gotBodyField, ok := body[tc.wantBodyField]
+			if !ok {
 				t.Errorf("%s: body missing field %q; got keys %v", tc.tool, tc.wantBodyField, sortedKeys(body))
+				return
+			}
+			if tc.wantBodyValues != nil && !reflect.DeepEqual(gotBodyField, tc.wantBodyValues) {
+				t.Errorf("%s: body.%s = %#v; want %#v (RAW cell types must reach the kernel unchanged)",
+					tc.tool, tc.wantBodyField, gotBodyField, tc.wantBodyValues)
+			}
+			if tc.wantValueInputOption != "" {
+				if got := disp.gotArgs["valueInputOption"]; got != tc.wantValueInputOption {
+					t.Errorf("%s: valueInputOption = %v; want %q at the top level", tc.tool, got, tc.wantValueInputOption)
+				}
 			}
 		})
 	}

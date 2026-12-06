@@ -45,7 +45,7 @@ var sharedDefs = map[string]interface{}{
 		"description": "Compact tabular result (TOON format).",
 		"properties": map[string]interface{}{
 			"headers":       map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}},
-			"rows":          map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "array"}},
+			"rows":          map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}}},
 			"omitted_count": map[string]interface{}{"type": "integer"},
 		},
 	},
@@ -442,8 +442,8 @@ func tierATools() []toolDef {
 				"properties": map[string]interface{}{
 					"spreadsheetId":           strProp("Spreadsheet ID."),
 					"range":                   strProp("A1 notation range."),
-					"values":                  map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "array"}, "description": "Row data."},
-					"valueInputOption":        strProp("Value input option."),
+					"values":                  map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "array", "items": map[string]interface{}{"anyOf": []interface{}{map[string]interface{}{"type": "string"}, map[string]interface{}{"type": "number"}, map[string]interface{}{"type": "boolean"}, map[string]interface{}{"type": "null"}}}}, "description": "Row data; cells may be text, numbers, booleans or null."},
+					"valueInputOption":        map[string]interface{}{"type": "string", "enum": []string{"RAW", "USER_ENTERED"}},
 					"includeValuesInResponse": boolProp("Include values in response."),
 					"confirmed":               boolProp("User confirmed."),
 					"confirmation_token":      strProp("Confirmation token."),
