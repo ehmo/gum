@@ -3,6 +3,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "siteUrl": {
+      "description": "Website or domain property identifier (https://example.com/ or sc-domain:example.com; sc-creator-profile: platform properties are not supported).",
       "type": "string"
     }
   },

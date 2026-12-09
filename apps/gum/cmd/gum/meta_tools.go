@@ -35,14 +35,20 @@ var newCodeToolDispatcher = newDefaultCodeDispatcherForProfile
 var codeStdinIsTTY = isReaderTerminal
 
 // parseArgsJSON unmarshals a --args=JSON flag into a map. Empty string yields
-// an empty map.
+// an empty map. Uses json.Number to preserve >53-bit integer IDs and rejects
+// JSON null.
 func parseArgsJSON(raw string) (map[string]any, error) {
 	if raw == "" {
 		return map[string]any{}, nil
 	}
-	out := map[string]any{}
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.UseNumber()
+	var out map[string]any
+	if err := dec.Decode(&out); err != nil {
 		return nil, fmt.Errorf("--args must be a JSON object: %w", err)
+	}
+	if out == nil {
+		return nil, fmt.Errorf("--args must be a JSON object, not null")
 	}
 	return out, nil
 }
@@ -94,6 +100,10 @@ func dispatchToWriterWithFactory(ctx context.Context, profile string, w, errW io
 // stderr so stdout stays a clean machine-readable body for pipelines (spec §12),
 // and it is a no-op when the profile changed nothing.
 func printShapingNotice(errW io.Writer, shaped *dispatch.ShapedResponse) {
+	printShapingNoticeWithHint(errW, shaped, "--format raw")
+}
+
+func printShapingNoticeWithHint(errW io.Writer, shaped *dispatch.ShapedResponse, rawHint string) {
 	if errW == nil || shaped == nil {
 		return
 	}
@@ -102,7 +112,7 @@ func printShapingNotice(errW io.Writer, shaped *dispatch.ShapedResponse) {
 		CollapsedArrays: shaped.CollapsedArrays,
 		DedupedRows:     shaped.DedupedRows,
 		LimitedRows:     shaped.LimitedRows,
-		RawHint:         "--format raw",
+		RawHint:         rawHint,
 		AnnotationPaths: shaped.AnnotationPaths,
 		MaxItemsHint:    "--max-items all",
 		FullResultPath:  shaped.FullResultPath,
@@ -449,8 +459,8 @@ func renderSearchTable(w io.Writer, results []embed.SearchResult) {
 	_, _ = fmt.Fprintf(w, "%-*s  %-12s  %-12s  %s\n", opWidth, "OP_ID", "RISK", "AUTH", "SUMMARY")
 	for _, r := range results {
 		summary := r.Summary
-		if len(summary) > 80 {
-			summary = summary[:77] + "..."
+		if runes := []rune(summary); len(runes) > 80 {
+			summary = string(runes[:77]) + "..."
 		}
 		_, _ = fmt.Fprintf(w, "%-*s  %-12s  %-12s  %s\n", opWidth, r.OpID, r.RiskClass, r.AuthStrategy, summary)
 	}
@@ -891,14 +901,7 @@ func writeJSON(w io.Writer, v any) error {
 }
 
 func joinArgs(args []string) string {
-	out := ""
-	for i, a := range args {
-		if i > 0 {
-			out += " "
-		}
-		out += a
-	}
-	return out
+	return strings.Join(args, " ")
 }
 
 // readScriptArg returns the script body. If raw starts with '@', it is treated

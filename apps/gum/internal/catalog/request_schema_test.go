@@ -153,3 +153,39 @@ func TestRequestSchemaPropagatesAnUndecodableDefault(t *testing.T) {
 		t.Errorf("error %q does not name the field", err)
 	}
 }
+
+func TestRequestSchemaArrayEnumLivesInItems(t *testing.T) {
+	doc, err := RequestSchema(Op{
+		OpID:  "searchconsole.searchanalytics.query",
+		Title: "Query search analytics",
+		RequestFields: []RequestField{
+			{Name: "dimensions", Type: "array", ItemType: "string", Enum: []string{"date", "page"}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("RequestSchema: %v", err)
+	}
+	props := doc["properties"].(map[string]any)
+	dim := props["dimensions"].(map[string]any)
+	if _, hasTopEnum := dim["enum"]; hasTopEnum {
+		t.Fatalf("array schema placed enum at top level: %v", dim)
+	}
+	wantItems := map[string]any{"type": "string", "enum": []any{"date", "page"}}
+	if !reflect.DeepEqual(dim["items"], wantItems) {
+		t.Errorf("dimensions.items = %v; want %v", dim["items"], wantItems)
+	}
+}
+
+func TestValidateAdminFixtureOwnershipUsesCustomPrefix(t *testing.T) {
+	policy := &AdminPolicy{
+		FixtureOwnershipRequired: true,
+		FixtureMarkerPrefix:      "custom-fix-",
+		FixtureResourceKeys:      []string{"userKey"},
+	}
+	if err := ValidateAdminFixtureOwnership(map[string]any{"userKey": "custom-fix-alice@example.com"}, policy); err != nil {
+		t.Fatalf("custom prefix accepted failed: %v", err)
+	}
+	if err := ValidateAdminFixtureOwnership(map[string]any{"userKey": "gum-fixture-alice@example.com"}, policy); err == nil {
+		t.Fatal("default prefix should fail when custom FixtureMarkerPrefix is set")
+	}
+}

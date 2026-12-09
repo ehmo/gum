@@ -92,7 +92,7 @@ func completeProfileNames(_ *cobra.Command, _ []string, toComplete string) ([]st
 		return capCompletions(out), cobra.ShellCompDirectiveNoFileComp
 	}
 	for _, e := range entries {
-		if !e.IsDir() {
+		if !e.IsDir() || e.Name() == "profiles" {
 			continue
 		}
 		consider(e.Name())

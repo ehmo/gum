@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"syscall"
 )
@@ -17,37 +18,48 @@ import (
 // matchHostAllowlist is documented in sandbox.go.
 // (function body is in sandbox.go)
 
-// isBlockedEgressIP reports whether ip falls in a range the sandbox must not
-// reach when AllowPrivateEgress is false (gum-j1ly). It blocks the SSRF-classic
-// internal ranges — loopback, RFC1918 / RFC4193-ULA private space, link-local
-// (which covers the 169.254.169.254 cloud-metadata endpoint), and the
-// unspecified address. The check runs against the *resolved* dial address, so
-// it catches both literal-IP allowlist entries and hostnames that resolve into
-// an internal range (DNS-rebinding), which a hostname-string allowlist alone
-// cannot. IPv4-mapped IPv6 forms are normalized by the net.IP predicates.
+var (
+	cgnatPrefix    = netip.MustParsePrefix("100.64.0.0/10")
+	reservedPrefix = netip.MustParsePrefix("240.0.0.0/4")
+)
+
+// isBlockedEgressAddr reports whether addr falls in a range the sandbox must
+// not reach when AllowPrivateEgress is false (gum-j1ly). Zones are stripped and
+// IPv4-mapped IPv6 forms are unmapped before classification so zoned link-local
+// addresses (fe80::1%en0) and ::ffff:100.64.0.1 cannot bypass the guard.
+func isBlockedEgressAddr(addr netip.Addr) bool {
+	a := addr.WithZone("").Unmap()
+	return a.IsLoopback() ||
+		a.IsPrivate() ||
+		a.IsLinkLocalUnicast() ||
+		a.IsLinkLocalMulticast() ||
+		a.IsMulticast() ||
+		a.IsUnspecified() ||
+		cgnatPrefix.Contains(a) ||
+		reservedPrefix.Contains(a)
+}
+
+// isBlockedEgressIP adapts net.IP callers (tests) to isBlockedEgressAddr.
 func isBlockedEgressIP(ip net.IP) bool {
 	if ip == nil {
 		return false
 	}
-	return ip.IsLoopback() ||
-		ip.IsPrivate() ||
-		ip.IsLinkLocalUnicast() ||
-		ip.IsLinkLocalMulticast() ||
-		ip.IsUnspecified()
+	addr, ok := netip.AddrFromSlice(ip)
+	return !ok || isBlockedEgressAddr(addr)
 }
 
 // egressDialControl is the net.Dialer Control hook that enforces the SSRF
 // guard (gum-j1ly). Control runs after DNS resolution with the concrete
 // ip:port about to be dialed, so it rejects both literal private-IP targets
-// and hostnames that resolve into an internal range. address is "ip:port" for
-// every dial the runtime makes; the split fallback keeps the guard active for
-// any address form that does not carry a port.
+// and hostnames that resolve into an internal range. Unparseable addresses
+// fail closed.
 func egressDialControl(_, address string, _ syscall.RawConn) error {
 	host, _, splitErr := net.SplitHostPort(address)
 	if splitErr != nil {
 		host = address
 	}
-	if isBlockedEgressIP(net.ParseIP(host)) {
+	addr, err := netip.ParseAddr(host)
+	if err != nil || isBlockedEgressAddr(addr) {
 		return fmt.Errorf("EGRESS_PRIVATE_IP_DENIED: refusing to dial private/loopback/link-local address %s", address)
 	}
 	return nil

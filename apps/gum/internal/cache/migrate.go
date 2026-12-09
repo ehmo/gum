@@ -104,7 +104,7 @@ func Migrate(opts MigrateOptions) (*MigrateResult, error) {
 			// sqlite_wal.go documents `gum cache migrate --force` as the only
 			// recovery for a corrupt file. Opening before reading the flag made
 			// that escape hatch return the very error it exists to clear.
-			if rmErr := os.Remove(walPath); rmErr != nil {
+			if rmErr := removeWALFiles(walPath); rmErr != nil {
 				return nil, fmt.Errorf("cache: delete corrupt wal: %w", rmErr)
 			}
 			res.Warnings = append(res.Warnings, "discarded a corrupt http-wal.db under --force; rebuilding from http.db")
@@ -141,7 +141,7 @@ func Migrate(opts MigrateOptions) (*MigrateResult, error) {
 		if boltExists && !opts.Force {
 			return nil, ErrRsyncAmbiguity
 		}
-		if err := os.Remove(walPath); err != nil {
+		if err := removeWALFiles(walPath); err != nil {
 			return nil, fmt.Errorf("cache: delete mid-migration wal: %w", err)
 		}
 		res.WALExisted = true // preserve the "we saw it" signal in the result
@@ -176,7 +176,7 @@ func migrateFromBolt(res *MigrateResult, boltPath, walPath, bakPath string, bolt
 	if err != nil {
 		// Best-effort cleanup: a partial wal file would re-trigger branch 2
 		// on the next run, which is exactly the spec's recovery path.
-		_ = os.Remove(walPath)
+		_ = removeWALFiles(walPath)
 		return nil, err
 	}
 	res.EntriesMigrated = migrated
@@ -323,4 +323,13 @@ func decodeCacheRecord(value []byte) (cacheRecord, bool) {
 func fileExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
+}
+
+// removeWALFiles deletes the SQLite database along with any lingering -wal and
+// -shm sidecar files so a fresh rebuild never inherits stale WAL frames.
+func removeWALFiles(walPath string) error {
+	err := os.Remove(walPath)
+	_ = os.Remove(walPath + "-wal")
+	_ = os.Remove(walPath + "-shm")
+	return err
 }

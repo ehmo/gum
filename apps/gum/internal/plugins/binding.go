@@ -63,8 +63,11 @@ func VerifyExecutableBinding(b *ExecutableBinding) error {
 	if err != nil {
 		return fmt.Errorf("%w: executable resolve: %v", ErrExecutableUntrusted, err)
 	}
+	if base := strings.ToLower(filepath.Base(execResolved)); shellInterpreters[base] {
+		return fmt.Errorf("%w: executable_path %q resolves to a shell interpreter", ErrExecutableUntrusted, b.ExecutablePath)
+	}
 	rel, err := filepath.Rel(rootResolved, execResolved)
-	if err != nil || strings.HasPrefix(rel, "..") || rel == ".." {
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return fmt.Errorf("%w: executable_path %q escapes install_root %q",
 			ErrExecutableUntrusted, b.ExecutablePath, b.InstallRoot)
 	}

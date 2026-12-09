@@ -5,10 +5,7 @@
 // returned slices are shared across the process.
 package embedded
 
-import (
-	"embed"
-	_ "embed"
-)
+import "embed"
 
 //go:embed data/tier-a-roster.v1.json
 var TierARosterJSON []byte

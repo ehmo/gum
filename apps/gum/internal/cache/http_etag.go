@@ -207,7 +207,9 @@ func ClearHTTP(store HTTPStore, pattern string) (int, error) {
 		return 0, fmt.Errorf("cache: bad clear pattern %q: %w", pattern, err)
 	}
 	return purger.DeleteWhere(func(_ string, payload []byte) bool {
-		var e HTTPEntry
+		var e struct {
+			OpID string `json:"op_id"`
+		}
 		if err := json.Unmarshal(payload, &e); err != nil || e.OpID == "" {
 			return false
 		}

@@ -80,15 +80,15 @@ Service setup notes: [Search Console auth guide](../auth-guides/search-console.m
 
 | Operation | Risk | Auth | Summary |
 | --- | --- | --- | --- |
-| `searchconsole.searchanalytics.query` | `read` | `byo_oauth` | Query Search Analytics impressions, clicks, CTR and position. JSON request body required (see args.body): startDate, endDate, dimensions, filters, rowLimit, etc. |
+| `searchconsole.searchanalytics.query` | `read` | `byo_oauth` | Query Search Analytics clicks, impressions, CTR, and position (overall or generativeAi scope) for website, domain, or sc-creator-profile: platform properties. JSON body (args.body): startDate, endDate, dimensions, type, scope, rowLimit. |
 | `searchconsole.sitemaps.delete` | `destructive` | `byo_oauth` | Delete a submitted sitemap from a Search Console site. |
 | `searchconsole.sitemaps.get` | `read` | `byo_oauth` | Retrieve information about a specific submitted sitemap. |
 | `searchconsole.sitemaps.list` | `read` | `byo_oauth` | List sitemaps submitted for a Search Console site. |
 | `searchconsole.sitemaps.submit` | `write` | `byo_oauth` | Submit a sitemap for a Search Console site (resubmitting an existing path refreshes processing). |
-| `searchconsole.sites.add` | `write` | `byo_oauth` | Add a site to the user's set of Search Console properties (initiates ownership verification). |
-| `searchconsole.sites.delete` | `destructive` | `byo_oauth` | Remove a site from the user's Search Console properties. |
-| `searchconsole.sites.get` | `read` | `byo_oauth` | Retrieve information about a specific verified Search Console site. |
-| `searchconsole.sites.list` | `read` | `byo_oauth` | List the verified sites the authenticated user has access to in Search Console. |
+| `searchconsole.sites.add` | `write` | `byo_oauth` | Add a website or domain property to the user's Search Console properties (initiates ownership verification; not supported for sc-creator-profile: platform properties). |
+| `searchconsole.sites.delete` | `destructive` | `byo_oauth` | Remove a website or domain property from the user's Search Console properties (not supported for sc-creator-profile: platform properties). |
+| `searchconsole.sites.get` | `read` | `byo_oauth` | Retrieve information about a verified Search Console site or platform property, including platformProperty platform and handle when present. |
+| `searchconsole.sites.list` | `read` | `byo_oauth` | List verified websites, domain properties, and platform properties (YouTube, Instagram, TikTok, X) in Search Console. Platform entries include sc-creator-profile: siteUrl and platformProperty. |
 | `searchconsole.urlInspection.index.inspect` | `read` | `byo_oauth` | Inspect an indexed URL using the Search Console URL Inspection API. Requires JSON request body (args.body): inspectionUrl, siteUrl, languageCode (optional). |
 
 ## Next

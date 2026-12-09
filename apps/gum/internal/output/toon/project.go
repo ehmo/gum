@@ -17,7 +17,7 @@ var nextPageTokenKeys = []string{"next_page_token", "nextPageToken"}
 // Ads keyword-history adapter adds unmatchedInputs beside results, and without
 // "results" here a 243-row response reported result_count 0 with 100 rows in
 // the body (gum-36zi).
-var recordArrayKeys = []string{"items", "data", "messages", "results"}
+var recordArrayKeys = []string{"rows", "items", "data", "messages", "results"}
 
 // RecordArrayKey returns the key holding the record array of a shaped top-level
 // object, or "" when the object has none. Named keys win; otherwise a lone

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"time"
 
 	"github.com/ehmo/gum/internal/fsatomic"
@@ -168,48 +167,18 @@ func WriteGUMmd(homeDir, projectDir, version string, global bool) (string, error
 }
 
 // canonicalJSON encodes v as pretty-printed JSON with stable key ordering at
-// every depth. Using json.Marshal directly would produce a single line; the
-// diff path needs human-readable output and stable ordering for golden tests.
+// every depth (encoding/json sorts map keys natively).
 func canonicalJSON(v any) ([]byte, error) {
-	sorted := sortKeys(v)
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetIndent("", "  ")
 	enc.SetEscapeHTML(false)
-	if err := enc.Encode(sorted); err != nil {
+	if err := enc.Encode(v); err != nil {
 		return nil, err
 	}
 	out := bytes.TrimRight(buf.Bytes(), "\n")
 	out = append(out, '\n')
 	return out, nil
-}
-
-// sortKeys deep-copies v with map keys ordered. Slices and scalars pass through.
-func sortKeys(v any) any {
-	switch t := v.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(t))
-		keys := make([]string, 0, len(t))
-		for k := range t {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		// Marshal honors insertion order of map[string]any; cycle through json.
-		// To force key order we round-trip via json.RawMessage with a sorted
-		// intermediate type below.
-		for _, k := range keys {
-			out[k] = sortKeys(t[k])
-		}
-		return out
-	case []any:
-		out := make([]any, len(t))
-		for i, e := range t {
-			out[i] = sortKeys(e)
-		}
-		return out
-	default:
-		return v
-	}
 }
 
 // cloneMap returns a shallow copy of m. Returns a fresh empty map when m is nil.

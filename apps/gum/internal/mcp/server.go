@@ -7,7 +7,6 @@ package mcp
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"iter"
 	"log/slog"
 	"math"
@@ -74,6 +73,7 @@ func (w *sdkServer) Connect(ctx context.Context, t sdkmcp.Transport) (*sdkmcp.Se
 type Server struct {
 	disp                  dispatch.Dispatcher
 	snapshot              *catalog.Catalog
+	opByID                map[string]*catalog.Op
 	bm25                  *embed.Index
 	bm25Once              sync.Once // guards the lazy bm25 build (goroutine-per-session)
 	bm25Err               error
@@ -153,9 +153,17 @@ func NewServer(disp dispatch.Dispatcher) *Server {
 // NewServerWithCatalog lets callers (tests, alternate entry points) inject
 // a specific catalog snapshot instead of the embedded one.
 func NewServerWithCatalog(disp dispatch.Dispatcher, snapshot *catalog.Catalog) *Server {
+	var opByID map[string]*catalog.Op
+	if snapshot != nil {
+		opByID = make(map[string]*catalog.Op, len(snapshot.Ops))
+		for i := range snapshot.Ops {
+			opByID[snapshot.Ops[i].OpID] = &snapshot.Ops[i]
+		}
+	}
 	s := &Server{
 		disp:     disp,
 		snapshot: snapshot,
+		opByID:   opByID,
 		profile:  "default",
 	}
 	sdkSrv := &sdkServer{sdkmcp.NewServer(
@@ -409,6 +417,3 @@ func (s *Server) AllToolNames() []string {
 func (s *Server) Sessions() iter.Seq[*sdkmcp.ServerSession] {
 	return s.sdkSrv.Sessions()
 }
-
-// ensure unused import is referenced when fmt is only used downstream.
-var _ = fmt.Sprintf

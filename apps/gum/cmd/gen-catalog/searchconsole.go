@@ -34,7 +34,7 @@ func BuildSearchConsoleOps() []catalog.Op {
 			opID:       "searchconsole.sites.list",
 			variantID:  "searchconsole.v1.rest.sites.list",
 			title:      "List Search Console properties",
-			summary:    "List the verified sites the authenticated user has access to in Search Console.",
+			summary:    "List verified websites, domain properties, and platform properties (YouTube, Instagram, TikTok, X) in Search Console. Platform entries include sc-creator-profile: siteUrl and platformProperty.",
 			httpMethod: "GET",
 			httpPath:   searchConsoleHost + "/webmasters/v3/sites",
 			risk:       catalog.RiskClassRead,
@@ -45,37 +45,37 @@ func BuildSearchConsoleOps() []catalog.Op {
 			opID:          "searchconsole.sites.get",
 			variantID:     "searchconsole.v1.rest.sites.get",
 			title:         "Get a Search Console site",
-			summary:       "Retrieve information about a specific verified Search Console site.",
+			summary:       "Retrieve information about a verified Search Console site or platform property, including platformProperty platform and handle when present.",
 			httpMethod:    "GET",
 			httpPath:      searchConsoleHost + "/webmasters/v3/sites/{siteUrl}",
 			risk:          catalog.RiskClassRead,
 			scope:         scopeWebmastersReadonly,
 			goCall:        "Sites.Get",
-			requestFields: []catalog.RequestField{scPath("siteUrl")},
+			requestFields: []catalog.RequestField{scSiteURL()},
 		}),
 		makeSearchConsoleOp(searchConsoleSpec{
 			opID:          "searchconsole.sites.add",
 			variantID:     "searchconsole.v1.rest.sites.add",
 			title:         "Add a Search Console site",
-			summary:       "Add a site to the user's set of Search Console properties (initiates ownership verification).",
+			summary:       "Add a website or domain property to the user's Search Console properties (initiates ownership verification; not supported for sc-creator-profile: platform properties).",
 			httpMethod:    "PUT",
 			httpPath:      searchConsoleHost + "/webmasters/v3/sites/{siteUrl}",
 			risk:          catalog.RiskClassWrite,
 			scope:         scopeWebmasters,
 			goCall:        "Sites.Add",
-			requestFields: []catalog.RequestField{scPath("siteUrl")},
+			requestFields: []catalog.RequestField{scWebsiteSiteURL()},
 		}),
 		makeSearchConsoleOp(searchConsoleSpec{
 			opID:          "searchconsole.sites.delete",
 			variantID:     "searchconsole.v1.rest.sites.delete",
 			title:         "Remove a Search Console site",
-			summary:       "Remove a site from the user's Search Console properties.",
+			summary:       "Remove a website or domain property from the user's Search Console properties (not supported for sc-creator-profile: platform properties).",
 			httpMethod:    "DELETE",
 			httpPath:      searchConsoleHost + "/webmasters/v3/sites/{siteUrl}",
 			risk:          catalog.RiskClassDestructive,
 			scope:         scopeWebmasters,
 			goCall:        "Sites.Delete",
-			requestFields: []catalog.RequestField{scPath("siteUrl")},
+			requestFields: []catalog.RequestField{scWebsiteSiteURL()},
 		}),
 		makeSearchConsoleOp(searchConsoleSpec{
 			opID:          "searchconsole.sitemaps.list",
@@ -129,23 +129,24 @@ func BuildSearchConsoleOps() []catalog.Op {
 			opID:       "searchconsole.searchanalytics.query",
 			variantID:  "searchconsole.v1.rest.searchanalytics.query",
 			title:      "Query search analytics",
-			summary:    "Query Search Analytics impressions, clicks, CTR and position. JSON request body required (see args.body): startDate, endDate, dimensions, filters, rowLimit, etc.",
+			summary:    "Query Search Analytics clicks, impressions, CTR, and position (overall or generativeAi scope) for website, domain, or sc-creator-profile: platform properties. JSON body (args.body): startDate, endDate, dimensions, type, scope, rowLimit.",
 			httpMethod: "POST",
 			httpPath:   searchConsoleHost + "/webmasters/v3/sites/{siteUrl}/searchAnalytics/query",
 			risk:       catalog.RiskClassRead,
 			scope:      scopeWebmastersReadonly,
 			goCall:     "Searchanalytics.Query",
 			requestFields: []catalog.RequestField{
-				scPath("siteUrl"),
+				scSiteURL(),
 				{Name: "startDate", Location: catalog.RequestFieldBody, Type: "string", Format: "date", Required: true, Description: "Start date, inclusive (YYYY-MM-DD)."},
 				{Name: "endDate", Location: catalog.RequestFieldBody, Type: "string", Format: "date", Required: true, Description: "End date, inclusive (YYYY-MM-DD)."},
-				{Name: "dimensions", Location: catalog.RequestFieldBody, Type: "array", ItemType: "string", Enum: []string{"date", "query", "page", "country", "device", "searchAppearance"}, Description: "Group results by these dimensions (repeatable)."},
-				{Name: "type", Location: catalog.RequestFieldBody, Type: "string", Enum: []string{"web", "image", "video", "news", "discover", "googleNews"}, Description: "Search type to filter on."},
+				{Name: "dimensions", Location: catalog.RequestFieldBody, Type: "array", ItemType: "string", Enum: []string{"date", "query", "page", "country", "device", "searchAppearance", "hour", "brandedClassification"}, Description: "Group results by these dimensions (repeatable)."},
+				{Name: "type", Location: catalog.RequestFieldBody, Type: "string", Enum: []string{"web", "webMultimodal", "image", "video", "news", "discover", "googleNews"}, Description: "Search type to filter on (default: web)."},
+				{Name: "scope", Location: catalog.RequestFieldBody, Type: "string", Enum: []string{"overall", "generativeAi"}, Description: "Performance scope: overall (default) or generativeAi (generative AI features for web, webMultimodal, and discover; data from 2026-05-18; omits position and query breakdowns)."},
 				{Name: "aggregationType", Location: catalog.RequestFieldBody, Type: "string", Enum: []string{"auto", "byPage", "byProperty", "byNewsShowcasePanel"}, Description: "How data is aggregated."},
-				{Name: "dataState", Location: catalog.RequestFieldBody, Type: "string", Enum: []string{"all", "final", "hourly_all"}, Description: "Whether to include fresh/partial data."},
+				{Name: "dataState", Location: catalog.RequestFieldBody, Type: "string", Enum: []string{"all", "final", "hourly_all"}, Description: "Whether to include fresh/partial data (hourly_all required for hour dimension)."},
 				{Name: "rowLimit", Location: catalog.RequestFieldBody, Type: "integer", Format: "int64", Default: "1000", Description: "Maximum rows to return (1-25000)."},
 				{Name: "startRow", Location: catalog.RequestFieldBody, Type: "integer", Format: "int64", Default: "0", Description: "Zero-based first-row index for pagination."},
-				{Name: "dimensionFilterGroups", Location: catalog.RequestFieldBody, Type: "array", ItemType: "object", Description: "Filter groups (nested; pass as JSON via dimensionFilterGroups:=...)."},
+				{Name: "dimensionFilterGroups", Location: catalog.RequestFieldBody, Type: "array", ItemType: "object", Description: "Filter groups with filters or filterLists (nested; pass as JSON via dimensionFilterGroups:=...)."},
 			},
 		}),
 		makeSearchConsoleOp(searchConsoleSpec{
@@ -187,6 +188,31 @@ type searchConsoleSpec struct {
 // URL template, e.g. {siteUrl}).
 func scPath(name string) catalog.RequestField {
 	return catalog.RequestField{Name: name, Location: catalog.RequestFieldPath, Type: "string", Required: true}
+}
+
+// scSiteURL builds the required siteUrl path parameter for operations that
+// accept URL-prefix, domain (sc-domain:), or platform (sc-creator-profile:)
+// properties.
+func scSiteURL() catalog.RequestField {
+	return catalog.RequestField{
+		Name:        "siteUrl",
+		Location:    catalog.RequestFieldPath,
+		Type:        "string",
+		Required:    true,
+		Description: "Search Console property identifier from sites.list (https://example.com/, sc-domain:example.com, or sc-creator-profile:... for platform properties).",
+	}
+}
+
+// scWebsiteSiteURL builds the required siteUrl path parameter for operations
+// limited to website and domain properties (platform properties are unsupported).
+func scWebsiteSiteURL() catalog.RequestField {
+	return catalog.RequestField{
+		Name:        "siteUrl",
+		Location:    catalog.RequestFieldPath,
+		Type:        "string",
+		Required:    true,
+		Description: "Website or domain property identifier (https://example.com/ or sc-domain:example.com; sc-creator-profile: platform properties are not supported).",
+	}
 }
 
 // makeSearchConsoleOp builds a catalog.Op for one Search Console operation with

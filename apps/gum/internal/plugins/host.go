@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -565,14 +566,14 @@ func (h *Host) Start(ctx context.Context, pluginID string) (*Plugin, error) {
 // Plugin is a running plugin subprocess wired to the MCP go-sdk client.
 type Plugin struct {
 	pluginID string
+	csMu     sync.Mutex
 	cs       *sdkmcp.ClientSession
 	cmd      *exec.Cmd
 
 	// dead flips once and never back, when the MCP session ends: either the
 	// subprocess exited on its own and the watcher goroutine's cs.Wait
 	// returned, or Stop tore the session down. Callers that cache a handle
-	// read it through Alive. It is atomic because the watcher runs on its own
-	// goroutine, and separate from cs because Stop nils cs without a lock.
+	// read it through Alive.
 	dead atomic.Bool
 }
 
@@ -619,14 +620,17 @@ func (p *Plugin) Stop(ctx context.Context) error {
 	// Mark first: a stopped handle must never be dispatched onto again, even
 	// if the close ladder below reports an error.
 	p.dead.Store(true)
-	if p.cs == nil {
+	p.csMu.Lock()
+	cs := p.cs
+	p.cs = nil
+	p.csMu.Unlock()
+	if cs == nil {
 		return nil
 	}
 	// ClientSession.Close drives the CommandTransport Close ladder; ignore
 	// "process already finished" wait errors so a clean shutdown from the
 	// plugin side doesn't surface as a host error.
-	err := p.cs.Close()
-	p.cs = nil
+	err := cs.Close()
 	if err == nil || isHarmlessWaitError(err) {
 		return nil
 	}
@@ -644,10 +648,16 @@ func (p *Plugin) Stop(ctx context.Context) error {
 // GUM-side code (RATE_LIMITED, AUTH_REQUIRED, SERVICE_DOWN, …) plus the
 // original SourceErrorCode for observability — spec §8.
 func (p *Plugin) CallTool(ctx context.Context, toolName string, args any) ([]byte, error) {
-	if p == nil || p.cs == nil {
+	if p == nil {
 		return nil, fmt.Errorf("plugin CallTool: plugin not running")
 	}
-	res, err := p.cs.CallTool(ctx, &sdkmcp.CallToolParams{
+	p.csMu.Lock()
+	cs := p.cs
+	p.csMu.Unlock()
+	if cs == nil {
+		return nil, fmt.Errorf("plugin CallTool: plugin not running")
+	}
+	res, err := cs.CallTool(ctx, &sdkmcp.CallToolParams{
 		Name:      toolName,
 		Arguments: args,
 	})
@@ -998,11 +1008,7 @@ var (
 	ErrUnsupportedShape         = errors.New("PLUGIN_SHAPE_UNSUPPORTED")
 	ErrUnsupportedSchemaVersion = errors.New("PLUGIN_MANIFEST_SCHEMA_UNSUPPORTED")
 	ErrFSWriteOutsideSandbox    = errors.New("PLUGIN_FS_WRITE_OUTSIDE_SANDBOX")
-	ErrNetworkBlocked           = errors.New("PLUGIN_NETWORK_BLOCKED")
 )
-
-// Reader for any io.Reader use, suppress unused import.
-var _ = io.EOF
 
 // RecordedDigestResolver returns a HostConfig.TrustedDigest function backed by
 // the plugins.lock executable_sha256 row. The lock is the authoritative install

@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -139,7 +138,10 @@ func confirmAuthorize(in io.Reader, out io.Writer, scopes []string) bool {
 		_, _ = fmt.Fprintf(out, "  • %s\n", s)
 	}
 	_, _ = fmt.Fprint(out, "Open your browser to authorize now? [Y/n] ")
-	line, _ := bufio.NewReader(in).ReadString('\n')
+	line, err := bufio.NewReader(in).ReadString('\n')
+	if err != nil && line == "" {
+		return false
+	}
 	switch strings.ToLower(strings.TrimSpace(line)) {
 	case "", "y", "yes":
 		return true
@@ -149,17 +151,7 @@ func confirmAuthorize(in io.Reader, out io.Writer, scopes []string) bool {
 }
 
 // readerIsTTY reports whether r is a character device (an interactive
-// terminal). Dependency-free: it stats the underlying *os.File and checks the
-// ModeCharDevice bit, so non-file readers and regular files / pipes are not
-// treated as interactive.
+// terminal). Delegates to isReaderTerminal in tty.go.
 func readerIsTTY(r io.Reader) bool {
-	f, ok := r.(*os.File)
-	if !ok {
-		return false
-	}
-	fi, err := f.Stat()
-	if err != nil {
-		return false
-	}
-	return fi.Mode()&os.ModeCharDevice != 0
+	return isReaderTerminal(r)
 }

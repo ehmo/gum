@@ -87,40 +87,41 @@ func (p *Poller) defaults() {
 
 // Poll runs the loop until Done, error, ctx cancel, or TotalTimeout.
 func (p *Poller) Poll(ctx context.Context, operationName string) (any, error) {
-	p.defaults()
-	start := p.Now()
-	interval := p.InitialInterval
+	cfg := *p
+	cfg.defaults()
+	start := cfg.Now()
+	interval := cfg.InitialInterval
 	for {
 		// Check the deadline BEFORE fetching so a sleep that pushed us past
 		// TotalTimeout doesn't trigger one extra (quota-consuming) upstream Fetch
 		// after the deadline. The first iteration always passes (elapsed≈0).
-		if elapsed := p.Now().Sub(start); elapsed >= p.TotalTimeout {
+		if elapsed := cfg.Now().Sub(start); elapsed >= cfg.TotalTimeout {
 			return nil, &TimeoutError{OperationName: operationName, Elapsed: elapsed}
 		}
-		st, err := p.Fetcher.Fetch(ctx, operationName)
+		st, err := cfg.Fetcher.Fetch(ctx, operationName)
 		if err != nil {
 			return nil, err
 		}
 		if st != nil && st.Done {
 			return st.Result, nil
 		}
-		elapsed := p.Now().Sub(start)
-		if p.OnTick != nil {
-			p.OnTick(elapsed)
+		elapsed := cfg.Now().Sub(start)
+		if cfg.OnTick != nil {
+			cfg.OnTick(elapsed)
 		}
-		if elapsed >= p.TotalTimeout {
+		if elapsed >= cfg.TotalTimeout {
 			return nil, &TimeoutError{OperationName: operationName, Elapsed: elapsed}
 		}
 		// sleep
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-p.After(interval):
+		case <-cfg.After(interval):
 		}
 		// backoff
-		next := time.Duration(float64(interval) * p.BackoffFactor)
-		if next > p.MaxInterval {
-			next = p.MaxInterval
+		next := time.Duration(float64(interval) * cfg.BackoffFactor)
+		if next > cfg.MaxInterval {
+			next = cfg.MaxInterval
 		}
 		interval = next
 	}

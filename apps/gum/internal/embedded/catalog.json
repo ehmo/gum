@@ -560,7 +560,7 @@
       "op_id": "searchconsole.sites.list",
       "op_schema_version": 1,
       "title": "List Search Console properties",
-      "summary": "List the verified sites the authenticated user has access to in Search Console.",
+      "summary": "List verified websites, domain properties, and platform properties (YouTube, Instagram, TikTok, X) in Search Console. Platform entries include sc-creator-profile: siteUrl and platformProperty.",
       "service_family": "search",
       "service": "searchconsole",
       "default_variant_id": "searchconsole.v1.rest.sites.list",
@@ -599,7 +599,7 @@
       "op_id": "searchconsole.sites.get",
       "op_schema_version": 1,
       "title": "Get a Search Console site",
-      "summary": "Retrieve information about a specific verified Search Console site.",
+      "summary": "Retrieve information about a verified Search Console site or platform property, including platformProperty platform and handle when present.",
       "service_family": "search",
       "service": "searchconsole",
       "default_variant_id": "searchconsole.v1.rest.sites.get",
@@ -640,7 +640,8 @@
           "name": "siteUrl",
           "location": "path",
           "type": "string",
-          "required": true
+          "required": true,
+          "description": "Search Console property identifier from sites.list (https://example.com/, sc-domain:example.com, or sc-creator-profile:... for platform properties)."
         }
       ]
     },
@@ -648,7 +649,7 @@
       "op_id": "searchconsole.sites.add",
       "op_schema_version": 1,
       "title": "Add a Search Console site",
-      "summary": "Add a site to the user's set of Search Console properties (initiates ownership verification).",
+      "summary": "Add a website or domain property to the user's Search Console properties (initiates ownership verification; not supported for sc-creator-profile: platform properties).",
       "service_family": "search",
       "service": "searchconsole",
       "default_variant_id": "searchconsole.v1.rest.sites.add",
@@ -689,7 +690,8 @@
           "name": "siteUrl",
           "location": "path",
           "type": "string",
-          "required": true
+          "required": true,
+          "description": "Website or domain property identifier (https://example.com/ or sc-domain:example.com; sc-creator-profile: platform properties are not supported)."
         }
       ]
     },
@@ -697,7 +699,7 @@
       "op_id": "searchconsole.sites.delete",
       "op_schema_version": 1,
       "title": "Remove a Search Console site",
-      "summary": "Remove a site from the user's Search Console properties.",
+      "summary": "Remove a website or domain property from the user's Search Console properties (not supported for sc-creator-profile: platform properties).",
       "service_family": "search",
       "service": "searchconsole",
       "default_variant_id": "searchconsole.v1.rest.sites.delete",
@@ -737,7 +739,8 @@
           "name": "siteUrl",
           "location": "path",
           "type": "string",
-          "required": true
+          "required": true,
+          "description": "Website or domain property identifier (https://example.com/ or sc-domain:example.com; sc-creator-profile: platform properties are not supported)."
         }
       ]
     },
@@ -958,7 +961,7 @@
       "op_id": "searchconsole.searchanalytics.query",
       "op_schema_version": 1,
       "title": "Query search analytics",
-      "summary": "Query Search Analytics impressions, clicks, CTR and position. JSON request body required (see args.body): startDate, endDate, dimensions, filters, rowLimit, etc.",
+      "summary": "Query Search Analytics clicks, impressions, CTR, and position (overall or generativeAi scope) for website, domain, or sc-creator-profile: platform properties. JSON body (args.body): startDate, endDate, dimensions, type, scope, rowLimit.",
       "service_family": "search",
       "service": "searchconsole",
       "default_variant_id": "searchconsole.v1.rest.searchanalytics.query",
@@ -1000,7 +1003,8 @@
           "name": "siteUrl",
           "location": "path",
           "type": "string",
-          "required": true
+          "required": true,
+          "description": "Search Console property identifier from sites.list (https://example.com/, sc-domain:example.com, or sc-creator-profile:... for platform properties)."
         },
         {
           "name": "startDate",
@@ -1029,7 +1033,9 @@
             "page",
             "country",
             "device",
-            "searchAppearance"
+            "searchAppearance",
+            "hour",
+            "brandedClassification"
           ],
           "description": "Group results by these dimensions (repeatable)."
         },
@@ -1039,13 +1045,24 @@
           "type": "string",
           "enum": [
             "web",
+            "webMultimodal",
             "image",
             "video",
             "news",
             "discover",
             "googleNews"
           ],
-          "description": "Search type to filter on."
+          "description": "Search type to filter on (default: web)."
+        },
+        {
+          "name": "scope",
+          "location": "body",
+          "type": "string",
+          "enum": [
+            "overall",
+            "generativeAi"
+          ],
+          "description": "Performance scope: overall (default) or generativeAi (generative AI features for web, webMultimodal, and discover; data from 2026-05-18; omits position and query breakdowns)."
         },
         {
           "name": "aggregationType",
@@ -1068,7 +1085,7 @@
             "final",
             "hourly_all"
           ],
-          "description": "Whether to include fresh/partial data."
+          "description": "Whether to include fresh/partial data (hourly_all required for hour dimension)."
         },
         {
           "name": "rowLimit",
@@ -1091,7 +1108,7 @@
           "location": "body",
           "type": "array",
           "item_type": "object",
-          "description": "Filter groups (nested; pass as JSON via dimensionFilterGroups:=...)."
+          "description": "Filter groups with filters or filterLists (nested; pass as JSON via dimensionFilterGroups:=...)."
         }
       ]
     },
@@ -2488,7 +2505,8 @@
         {
           "name": "ranges",
           "location": "query",
-          "type": "array"
+          "type": "array",
+          "item_type": "string"
         },
         {
           "name": "includeGridData",
@@ -8108,6 +8126,7 @@
         {
           "variant_id": "admin.directory_v1.rest.users.insert",
           "variant_schema_version": 1,
+          "version": "v1",
           "stability": "stable",
           "interface_kind": "discovery-rest",
           "backend_kind": "typed-rest-sdk",
@@ -8194,6 +8213,7 @@
         {
           "variant_id": "admin.directory_v1.rest.users.update",
           "variant_schema_version": 1,
+          "version": "v1",
           "stability": "stable",
           "interface_kind": "discovery-rest",
           "backend_kind": "typed-rest-sdk",
@@ -8282,6 +8302,7 @@
         {
           "variant_id": "admin.directory_v1.rest.users.delete",
           "variant_schema_version": 1,
+          "version": "v1",
           "stability": "stable",
           "interface_kind": "discovery-rest",
           "backend_kind": "typed-rest-sdk",
@@ -8338,6 +8359,7 @@
         {
           "variant_id": "admin.directory_v1.rest.groups.insert",
           "variant_schema_version": 1,
+          "version": "v1",
           "stability": "stable",
           "interface_kind": "discovery-rest",
           "backend_kind": "typed-rest-sdk",
@@ -8406,6 +8428,7 @@
         {
           "variant_id": "admin.directory_v1.rest.groups.update",
           "variant_schema_version": 1,
+          "version": "v1",
           "stability": "stable",
           "interface_kind": "discovery-rest",
           "backend_kind": "typed-rest-sdk",
@@ -8480,6 +8503,7 @@
         {
           "variant_id": "admin.directory_v1.rest.groups.delete",
           "variant_schema_version": 1,
+          "version": "v1",
           "stability": "stable",
           "interface_kind": "discovery-rest",
           "backend_kind": "typed-rest-sdk",
@@ -8536,6 +8560,7 @@
         {
           "variant_id": "admin.directory_v1.rest.members.insert",
           "variant_schema_version": 1,
+          "version": "v1",
           "stability": "stable",
           "interface_kind": "discovery-rest",
           "backend_kind": "typed-rest-sdk",
@@ -8623,6 +8648,7 @@
         {
           "variant_id": "admin.directory_v1.rest.members.delete",
           "variant_schema_version": 1,
+          "version": "v1",
           "stability": "stable",
           "interface_kind": "discovery-rest",
           "backend_kind": "typed-rest-sdk",

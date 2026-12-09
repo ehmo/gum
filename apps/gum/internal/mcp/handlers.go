@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ehmo/gum/internal/adapters"
 	"github.com/ehmo/gum/internal/catalog"
@@ -750,9 +751,12 @@ func (s *Server) handleSkillsGet(_ context.Context, req *sdkmcp.CallToolRequest)
 		return failureResult(err), nil
 	}
 	truncated := false
-	if args.MaxBytes > 0 && len([]byte(skill.Body)) > args.MaxBytes {
-		body := []byte(skill.Body)
-		skill.Body = string(body[:args.MaxBytes])
+	if args.MaxBytes > 0 && len(skill.Body) > args.MaxBytes {
+		cut := args.MaxBytes
+		for cut > 0 && !utf8.RuneStart(skill.Body[cut]) {
+			cut--
+		}
+		skill.Body = skill.Body[:cut]
 		truncated = true
 	}
 	// No structuredContent: skills_get registers no outputSchema, so the body
@@ -763,6 +767,9 @@ func (s *Server) handleSkillsGet(_ context.Context, req *sdkmcp.CallToolRequest)
 // --- helpers ---
 
 func (s *Server) findOp(opID string) *catalog.Op {
+	if s.opByID != nil {
+		return s.opByID[opID]
+	}
 	if s.snapshot == nil {
 		return nil
 	}
@@ -886,12 +893,16 @@ func (s *Server) dispatchToolCall(ctx context.Context, req *sdkmcp.CallToolReque
 		if projErr != nil {
 			return jsonErrorResult(projectRootRequiredEnvelope(projErr)), nil
 		}
-		if profName := s.profileNameForRequest(rootPath, inv); profName != "" {
-			if p, _, err := profile.ResolveProfile(rootPath, profName, nil); err == nil {
-				inv.OutputProfile = p
+		catalogName := s.catalogProfileNameForInvocation(inv)
+		target, profName := s.shadowTargetForInvocation(rootPath, inv, catalogName)
+		if profName != "" {
+			if p, source, err := profile.ResolveProfile(rootPath, profName, profile.BuiltinLookup); err == nil {
+				if source == profile.SourceProjectLocal || source == profile.SourceUserGlobal {
+					inv.OutputProfile = p
+					s.warnShadowedResolvedProfile(target, catalogName, p)
+				}
 			}
 		}
-		s.warnShadowedProfile(rootPath, inv)
 	}
 	return s.dispatchAndShapeForRequest(ctx, req, inv)
 }

@@ -51,7 +51,7 @@ Render the result as three short sections (Calendar, Inbox, Drive). Each row is 
 		Body: `You have access to the GUM MCP server. Audit the last 24 hours of write/destructive operations by:
 
 1. Call gum.cache_stats to confirm the audit subsystem is not broken (audit_broken=false).
-2. Call gum.gain with timeframe="last_24h" to inventory operations and their gain scores.
+2. Call gum.gain to inventory operations and their gain scores.
 3. Filter to risk_class in {write, destructive}; surface each row's op_id, variant_id, timestamp, and gain delta.
 
 Render the result as a chronological list. For each entry note: (a) whether a confirmation token was issued and consumed, (b) whether the gain delta is positive (the operation was useful) or negative (the operation cost more than it returned). Flag any destructive operation that lacks a paired confirmation token as a session-level alert.`,

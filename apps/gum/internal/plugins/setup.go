@@ -199,6 +199,7 @@ func setPluginActive(ctx context.Context, reg *registry.Registry, pluginName str
 	return reg.WriteTransaction(ctx, func(f *registry.Files) error {
 		row, idx := findOrAppendRow(f, pluginName)
 		row["status"] = "active"
+		row["needs_configuration"] = false
 		row["activated_at"] = now.UTC().Format(time.RFC3339)
 		delete(row, "reason")
 		clearQuarantineFields(row)
@@ -216,6 +217,7 @@ func setPluginQuarantinedCANARYFailed(ctx context.Context, reg *registry.Registr
 		row["quarantined_at"] = now.UTC().Format(time.RFC3339)
 		row["last_error_code"] = "CANARY_FAILED"
 		row["reason"] = "CANARY_FAILED"
+		delete(row, "next_retry_at")
 		f.State.Plugins[idx] = row
 		return nil
 	})

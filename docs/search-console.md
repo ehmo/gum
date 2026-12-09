@@ -1,11 +1,12 @@
 ---
 title: Search Console guide
-description: "Read organic search clicks, impressions, rankings, sitemaps, and URL inspection results with gum."
+description: "Read organic search clicks, impressions, generative AI performance, platform properties, rankings, sitemaps, and URL inspection results with gum."
 ---
 
 # Search Console
 
-Use Search Console to read your site's organic search performance, inspect an
+Use Search Console to read organic search and generative AI performance across
+websites, domain properties, and social/video platform properties, inspect an
 indexed URL, or manage sitemaps. For keyword ideas and market search volume,
 use [Keyword Planner](keyword-planner.md).
 
@@ -20,10 +21,18 @@ gum login --service searchconsole
 gum read searchconsole.sites.list --output json
 ```
 
-Copy `siteUrl` from that response. A domain property looks like
-`sc-domain:example.com`; a URL property looks like `https://example.com/`.
-Use the identifier exactly as returned, including the scheme and trailing slash
-for a URL property.
+Copy `siteUrl` from that response. Search Console returns three property types:
+
+- Domain properties: `sc-domain:example.com`
+- URL-prefix properties: `https://example.com/` (keep the scheme and trailing slash)
+- Platform properties (YouTube, Instagram, TikTok, X): `sc-creator-profile:...`
+
+Platform property entries in `searchconsole.sites.list` and
+`searchconsole.sites.get` also include a `platformProperty` object with
+`platform` (`youtube`, `instagram`, `tiktok`, or `x`) and `handle` when
+available. Use the `siteUrl` value returned by `searchconsole.sites.list`
+verbatim; gum percent-encodes colons and slashes automatically when calling
+Search Console endpoints.
 
 ## Read clicks, impressions, CTR, and position
 
@@ -35,9 +44,49 @@ gum read searchconsole.searchanalytics.query --args '{"siteUrl":"sc-domain:examp
 ```
 
 Change `dimensions` to `["page"]` for landing pages, `["date"]` for a daily
-report, or `["query","page"]` to combine them. Run
+report, `["hour"]` (with `"dataState":"hourly_all"`) for hourly data,
+`["brandedClassification"]` for branded vs. non-branded splits, or combine
+dimensions such as `["query","page"]`. Run
 `gum describe searchconsole.searchanalytics.query` for filters, pagination,
-and other dimensions.
+search types, and all choices.
+
+## Read generative AI performance data
+
+Set `"scope":"generativeAi"` on `searchconsole.searchanalytics.query` to pull
+clicks, impressions, and CTR from generative AI features (AI Overviews, AI Mode
+in Search, and generative AI features in Discover):
+
+```bash
+gum read searchconsole.searchanalytics.query --args '{"siteUrl":"sc-domain:example.com","startDate":"2026-11-01","endDate":"2026-11-30","type":"web","scope":"generativeAi","dimensions":["page"],"rowLimit":10}' --output json
+```
+
+Notes on `scope: "generativeAi"`:
+
+- Supported `type` values are `"web"`, `"webMultimodal"` (Google Lens, Circle
+  to Search, and image uploads), and `"discover"`. The default `scope` is
+  `"overall"`.
+- Historical generative AI data starts May 18, 2026.
+- Average `position` and `query`-level breakdowns are omitted by the Search
+  Console API; group or filter by supported dimensions such as `page`,
+  `country`, `device`, or `date`.
+- If a property has no generative AI impressions in the requested range, the
+  response omits `rows`.
+
+## Query platform properties (YouTube, Instagram, TikTok, X)
+
+Pass a platform property's `sc-creator-profile:...` `siteUrl` from
+`searchconsole.sites.list` into `searchconsole.sites.get` or
+`searchconsole.searchanalytics.query`. Platform properties support Search,
+Discover, News, and generative AI queries from the date the property was
+verified in Search Console:
+
+```bash
+gum read searchconsole.sites.get --args '{"siteUrl":"sc-creator-profile:tiktok.com/user/xyz"}' --output json
+gum read searchconsole.searchanalytics.query --args '{"siteUrl":"sc-creator-profile:tiktok.com/user/xyz","startDate":"2026-11-01","endDate":"2026-11-30","type":"web","scope":"generativeAi","dimensions":["page"],"rowLimit":10}' --output json
+```
+
+Adding and deleting platform properties through `searchconsole.sites.add` and
+`searchconsole.sites.delete` is not supported by the Search Console API.
 
 ## Inspect an indexed URL
 

@@ -37,10 +37,10 @@
 package sanitize
 
 import (
-	"errors"
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/tiktoken-go/tokenizer"
 )
@@ -98,10 +98,6 @@ type Violation struct {
 	Offending string
 	Reason    string
 }
-
-// ErrTokenizerFailure is returned by Sanitize when the cl100k tokenizer cannot
-// count tokens (internal error, not a rule violation).
-var ErrTokenizerFailure = errors.New("sanitize: tokenizer failure")
 
 // Pre-compiled regexes for each rule.
 var (
@@ -188,11 +184,20 @@ var writeDisclosureVerbs = []string{
 	`upload(s|ed|ing)?`,
 }
 
+var (
+	cl100kOnce  sync.Once
+	cl100kCodec tokenizer.Codec
+	cl100kErr   error
+)
+
 // budgetCodec returns the cl100k tokenizer that rules 4 and 5 count with.
 // It is a package var so a test can drive the two SANITIZER_TOKENIZER_FAILED
-// arms; production always gets the real cl100k_base codec.
+// arms; production memoizes the real cl100k_base codec via sync.Once.
 var budgetCodec = func() (tokenizer.Codec, error) {
-	return tokenizer.Get(tokenizer.Cl100kBase)
+	cl100kOnce.Do(func() {
+		cl100kCodec, cl100kErr = tokenizer.Get(tokenizer.Cl100kBase)
+	})
+	return cl100kCodec, cl100kErr
 }
 
 // Sanitize returns the rewritten description and any violations.

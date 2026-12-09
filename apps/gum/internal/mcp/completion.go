@@ -97,6 +97,9 @@ func (s *Server) completionVariantIDs() []string {
 	out := make([]string, 0, len(s.snapshot.Ops)*2)
 	for i := range s.snapshot.Ops {
 		for j := range s.snapshot.Ops[i].Variants {
+			if s.snapshot.Ops[i].Variants[j].Quarantined {
+				continue
+			}
 			out = append(out, s.snapshot.Ops[i].Variants[j].VariantID)
 		}
 	}
@@ -170,6 +173,9 @@ func rankCompletionValues(values []string, prefix string, idx *embed.Index) {
 // capCompletionValues caps a pre-sorted slice at completionMaxValues, sets
 // hasMore, and wraps it in a CompleteResult. Sort order is preserved.
 func capCompletionValues(values []string) *sdkmcp.CompleteResult {
+	if values == nil {
+		values = []string{}
+	}
 	total := len(values)
 	hasMore := total > completionMaxValues
 	if hasMore {
@@ -188,18 +194,7 @@ func capCompletionValues(values []string) *sdkmcp.CompleteResult {
 // with hasMore set when the cap clipped extra candidates.
 func completionFromSorted(values []string) *sdkmcp.CompleteResult {
 	sort.Strings(values)
-	total := len(values)
-	hasMore := total > completionMaxValues
-	if hasMore {
-		values = values[:completionMaxValues]
-	}
-	return &sdkmcp.CompleteResult{
-		Completion: sdkmcp.CompletionResultDetails{
-			Values:  values,
-			Total:   total,
-			HasMore: hasMore,
-		},
-	}
+	return capCompletionValues(values)
 }
 
 // emptyCompleteResult is the deterministic empty reply. Always Values:[],

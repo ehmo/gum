@@ -19,6 +19,7 @@
 package callargs
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -105,9 +106,14 @@ func ParseArgs(args []string, opts Options) (*Result, error) {
 		if err != nil {
 			return nil, err
 		}
+		dec := json.NewDecoder(bytes.NewReader(body))
+		dec.UseNumber()
 		var obj map[string]any
-		if err := json.Unmarshal(body, &obj); err != nil {
+		if err := dec.Decode(&obj); err != nil {
 			return nil, &Error{Code: "CLI_ARG_INVALID", Arg: a, Reason: "not a JSON object: " + err.Error()}
+		}
+		if obj == nil {
+			return nil, &Error{Code: "CLI_ARG_INVALID", Arg: a, Reason: "not a JSON object: null"}
 		}
 		for k, v := range obj {
 			out.Args[k] = v

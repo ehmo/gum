@@ -50,7 +50,11 @@ type limitedBody struct {
 
 func (b *limitedBody) Read(p []byte) (int, error) {
 	if b.remaining <= 0 {
-		return 0, fmt.Errorf("httputil: response body exceeds cap")
+		var probe [1]byte
+		if n, err := b.rc.Read(probe[:]); n == 0 && err != nil {
+			return 0, err
+		}
+		return 0, fmt.Errorf("httputil: %w", ErrResponseTooLarge)
 	}
 	if int64(len(p)) > b.remaining {
 		p = p[:b.remaining]

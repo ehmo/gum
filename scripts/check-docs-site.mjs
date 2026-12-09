@@ -104,9 +104,10 @@ function checkMarkdownLinks(dir) {
     if (markdownExcludes.some((re) => re.test(rel))) continue;
     const markdown = fs.readFileSync(file, "utf8");
     const headings = headingAnchors(markdown);
+    const prose = stripFencedCode(markdown);
     const linkPattern = /!?\[[^\]]*\]\(([^)]+)\)/g;
     let match;
-    while ((match = linkPattern.exec(markdown)) !== null) {
+    while ((match = linkPattern.exec(prose)) !== null) {
       const target = splitMarkdownTarget(match[1].trim());
       if (!target || /^[a-z][a-z0-9+.-]*:/i.test(target)) continue;
       const [rawPath, rawAnchor] = target.split("#", 2);
@@ -139,6 +140,19 @@ function decode(value) {
   } catch {
     return value;
   }
+}
+
+function stripFencedCode(markdown) {
+  const out = [];
+  let fence = false;
+  for (const raw of markdown.split(/\r?\n/)) {
+    if (/^```/.test(raw)) {
+      fence = !fence;
+      continue;
+    }
+    if (!fence) out.push(raw);
+  }
+  return out.join("\n");
 }
 
 function headingAnchors(markdown) {

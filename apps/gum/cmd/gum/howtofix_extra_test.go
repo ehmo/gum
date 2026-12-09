@@ -97,9 +97,7 @@ func TestHowToFixAllCodes(t *testing.T) {
 		{
 			name: "tee_secret_corrupt",
 			se:   &dispatch.StructuredError{ErrCode: dispatch.ErrCodeTeeSecretCorrupt},
-			// No command repairs the tee store: gum cache carries clear,
-			// migrate and stats, so the advice is to remove the directory.
-			want: "tee/ to reset",
+			want: "tee.secret to reset",
 		},
 		{
 			name: "project_root_required",

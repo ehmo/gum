@@ -237,7 +237,7 @@ func tierARequestFields() map[string][]catalog.RequestField {
 		},
 		"sheets.spreadsheets.get": {
 			rfPath("spreadsheetId"),
-			rfQuery("ranges", "array"),
+			{Name: "ranges", Location: q, Type: "array", ItemType: "string"},
 			rfQuery("includeGridData", "boolean"),
 		},
 		"sheets.spreadsheets.batchUpdate": {

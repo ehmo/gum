@@ -232,6 +232,16 @@ func (s *SemanticCache) evictIfOverCapacity(now time.Time) {
 	if s.maxEntries <= 0 || len(s.entries) <= s.maxEntries {
 		return
 	}
+	// Drop already-expired entries first so a high-hit expired record cannot
+	// outscore and evict a fresh live entry.
+	for k, rec := range s.entries {
+		if now.After(rec.expiry) {
+			delete(s.entries, k)
+		}
+	}
+	if len(s.entries) <= s.maxEntries {
+		return
+	}
 	// Score every live entry and evict the lowest-scoring tail until
 	// we're back inside the cap. Linear scan; cache sizes are bounded
 	// (typically <10k entries).

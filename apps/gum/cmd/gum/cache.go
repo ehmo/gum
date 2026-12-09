@@ -106,6 +106,13 @@ func newCacheStatsCmd() *cobra.Command {
 				http["entries"] = usage.Entries
 				http["bytes"] = usage.Bytes
 			}
+			if name, err := resolveProfileName(cmd); err == nil {
+				if dataDir, derr := name.DataDir(); derr == nil {
+					if _, serr := os.Stat(filepath.Join(dataDir, "audit.broken")); serr == nil {
+						env["audit_broken"] = true
+					}
+				}
+			}
 			return writeJSON(cmd.OutOrStdout(), env)
 		},
 	}

@@ -968,6 +968,7 @@ func applyTruncateStrings(v any, spec *TruncateStringsSpec, fieldPath string) an
 	switch vt := v.(type) {
 	case map[string]any:
 		result := make(map[string]any, len(vt))
+		var truncatedKeys []string
 		for key, val := range vt {
 			var childPath string
 			if fieldPath == "" {
@@ -989,17 +990,16 @@ func applyTruncateStrings(v any, spec *TruncateStringsSpec, fieldPath string) an
 				clamped, cut := TruncateString(sv, limit)
 				result[key] = clamped
 				if cut {
-					// docs/profile-dsl-reference.md §2.8: a truncated value
-					// is followed by sibling metadata <field>_truncated. An
-					// upstream field of that name is overwritten only when
-					// this stage actually clamped its sibling, because a
-					// stale false next to a clamped value is the one outcome
-					// the contract cannot allow.
-					result[key+truncatedSuffix] = true
+					truncatedKeys = append(truncatedKeys, key)
 				}
 			default:
 				result[key] = applyTruncateStrings(val, spec, childPath)
 			}
+		}
+		// Apply <field>_truncated after copying all keys so random Go map
+		// iteration order can never overwrite true with a stale upstream false.
+		for _, key := range truncatedKeys {
+			result[key+truncatedSuffix] = true
 		}
 		return result
 	case []any:

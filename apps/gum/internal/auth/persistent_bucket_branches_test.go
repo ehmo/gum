@@ -15,9 +15,8 @@ import (
 // reaching into persistent_bucket_test.go's unexported fakeClock.
 type monoClock struct{ now time.Time }
 
-func (c *monoClock) Now() time.Time      { return c.now }
-func (c *monoClock) Set(t time.Time)     { c.now = t }
-func (c *monoClock) Add(d time.Duration) { c.now = c.now.Add(d) }
+func (c *monoClock) Now() time.Time  { return c.now }
+func (c *monoClock) Set(t time.Time) { c.now = t }
 
 // TestBucketUpdateZeroRetryAfterIsNoOp pins PersistentBucket.Update's
 // `retryAfter <= 0 → return` early-out arm (persistent_bucket.go:221-223).

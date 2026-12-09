@@ -239,8 +239,8 @@ func TestGainSessionHistoryAndRetryFilters(t *testing.T) {
 
 	t.Run("since_applies_a_lower_bound", func(t *testing.T) {
 		report := runGain(t, "--history", "--since", "2026-01-04T00:00:00Z")
-		if report["window"] != "since:2026-01-04T00:00:00Z" {
-			t.Errorf("window = %v; want the --since label", report["window"])
+		if report["window"] != "history:since:2026-01-04T00:00:00Z" {
+			t.Errorf("window = %v; want history:since:2026-01-04T00:00:00Z", report["window"])
 		}
 		hist := rows(t, report, "history")
 		if len(hist) != 2 {

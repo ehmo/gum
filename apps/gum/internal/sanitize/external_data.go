@@ -44,12 +44,19 @@ func MarkExternalData(body string) string {
 }
 
 // IsExternalDataMarked reports whether s is already fenced. It matches the
-// exact markers MarkExternalData emits, because the question here is whether
-// this code fenced the string, not whether the payload mentions the tag.
+// exact markers MarkExternalData emits and verifies that the interior carries
+// no external_data tag, so an attacker-crafted payload bookended with matching
+// tags cannot bypass neutralization and break out of the fence.
 func IsExternalDataMarked(s string) bool {
 	trimmed := strings.TrimSpace(s)
-
-	return strings.HasPrefix(trimmed, ExternalDataOpen) && strings.HasSuffix(trimmed, ExternalDataClose)
+	if !strings.HasPrefix(trimmed, ExternalDataOpen) || !strings.HasSuffix(trimmed, ExternalDataClose) {
+		return false
+	}
+	if len(trimmed) < len(ExternalDataOpen)+len(ExternalDataClose) {
+		return false
+	}
+	interior := trimmed[len(ExternalDataOpen) : len(trimmed)-len(ExternalDataClose)]
+	return !externalDataTagRe.MatchString(interior)
 }
 
 // neutralizeExternalDataTags replaces every external_data tag inside a payload

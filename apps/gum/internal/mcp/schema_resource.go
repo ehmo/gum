@@ -180,6 +180,9 @@ func activeSnapshotReferencesRef(c *catalog.Catalog, ref string) bool {
 		}
 		for j := range op.Variants {
 			b := op.Variants[j].Binding
+			if b == nil {
+				continue
+			}
 			if b.RequestRef == ref || b.ResponseRef == ref {
 				return true
 			}

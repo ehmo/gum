@@ -118,7 +118,7 @@ func TestConfirmAuthorizeAnswers(t *testing.T) {
 		"n\n":     false,
 		"no\n":    false,
 		"nope\n":  false,
-		"":        true, // EOF with no input → default yes
+		"":        false, // EOF on closed stdin → decline rather than launching browser
 	}
 	for input, want := range cases {
 		var out bytes.Buffer

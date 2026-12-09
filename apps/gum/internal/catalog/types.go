@@ -792,12 +792,6 @@ type HTTPBinding struct {
 	HeaderParams map[string]string `json:"header_params,omitempty"`
 }
 
-// Scope describes an OAuth scope requirement.
-type Scope struct {
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
-}
-
 // Capability names an executable capability atom per spec.md §5.8.
 type Capability = string
 

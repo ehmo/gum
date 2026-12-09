@@ -12,6 +12,7 @@ fixture-backed token-savings measurements.
 
 | Version | Date | Notes |
 | --- | --- | --- |
+| `v2.4.0` | 2026-12-09 | [Search Console generative AI performance data (`scope: "generativeAi"`, `webMultimodal`) and platform properties (`sc-creator-profile:`, `platformProperty`), RFC 6570 path escaping, plus a repo-wide bug, security, performance, and cleanup sweep.](release-notes-v2.4.0.md) |
 | `v2.3.3` | 2026-11-12 | [Retryable Keychain scope-read errors, direct Keyword Planner and Search Console guides, content search with section links.](release-notes-v2.3.3.md) |
 | `v2.3.2` | 2026-11-12 | [Not published: cached Go 1.26.10 failed the vulnerability gate. Superseded by v2.3.3.](release-notes-v2.3.2.md) |
 | `v2.3.1` | 2026-09-23 | [No change to the binary: the profile DSL author reference now ships in a release tree, and a new gate fails on a module-level advisory the old one could not fail on.](release-notes-v2.3.1.md) |

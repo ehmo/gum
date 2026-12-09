@@ -281,7 +281,14 @@ func Run(ctx context.Context, source string, opts Options) (*Output, error) {
 			transport := &syncDialTransport{allowPrivateEgress: opts.AllowPrivateEgress}
 			client := &http.Client{
 				Transport: transport,
-				CheckRedirect: func(req *http.Request, _ []*http.Request) error {
+				CheckRedirect: func(req *http.Request, via []*http.Request) error {
+					if len(via) >= 10 {
+						return fmt.Errorf("gum_http_get: stopped after 10 redirects")
+					}
+					redirectScheme := strings.ToLower(req.URL.Scheme)
+					if redirectScheme != "https" && (!opts.AllowInsecureHTTP || redirectScheme != "http") {
+						return fmt.Errorf("gum_http_get: EGRESS_SCHEME_DENIED: redirect scheme %q not allowed (https required)", req.URL.Scheme)
+					}
 					redirectHost := strings.ToLower(req.URL.Hostname())
 					if !matchHostAllowlist(redirectHost, egressAllowlist) {
 						return fmt.Errorf("gum_http_get: EGRESS_HOST_DENIED: redirect host %q is not in the egress allowlist (default: *.googleapis.com; extend via plugin-declared hosts)", redirectHost)

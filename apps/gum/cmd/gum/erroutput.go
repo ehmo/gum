@@ -114,9 +114,9 @@ func howToFix(se *dispatch.StructuredError, extras map[string]any) string {
 		if hint := authEnvelopeHint(se); hint != "" {
 			return hint
 		}
-		missing, _ := se.Detail["scopes_missing"].([]any)
+		missing := detailStrings(se.Detail, "scopes_missing")
 		if len(missing) > 0 {
-			return "Re-authenticate with the missing scopes: " + joinAny(missing) + ". Run `gum auth login --scopes=...`."
+			return "Re-authenticate with the missing scopes: " + strings.Join(missing, ", ") + ". Run `gum auth login --scopes=...`."
 		}
 		return "Re-authenticate with the OAuth scopes required by this variant. See `gum describe <op_id>` for the scopes list."
 	case dispatch.ErrCodeRateLimited:
@@ -148,7 +148,7 @@ func howToFix(se *dispatch.StructuredError, extras map[string]any) string {
 	case dispatch.ErrCodeResultArtifactExpired:
 		return "Cached artifact expired. Re-issue the originating call; do not retry against the stale handle."
 	case dispatch.ErrCodeTeeSecretCorrupt:
-		return "Tee secret is corrupt. Remove ~/.local/share/gum/<profile>/tee/ to reset; no command repairs the tee store."
+		return "Tee secret is corrupt. Remove ~/.local/share/gum/<profile>/tee.secret to reset; no command repairs the tee store."
 	case dispatch.ErrCodeProjectRootRequired:
 		return "Operation needs a project root. Cd into a project directory or pass --project-root=<path>."
 	case dispatch.ErrCodeGainDisabled:

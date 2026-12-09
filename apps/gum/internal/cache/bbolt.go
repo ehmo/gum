@@ -254,14 +254,13 @@ func (c *BBoltCache) Get(key string) ([]byte, bool) {
 		return nil, false
 	}
 
-	// Promote to hot tier
+	// Promote to hot tier (promoteToHot copies record.Payload for its own
+	// storage, so record.Payload itself is safe to return without a second copy).
 	c.mu.Lock()
 	c.promoteToHot(key, record.Payload, record.ExpiresAtUnix, now)
 	c.mu.Unlock()
 
-	payload := make([]byte, len(record.Payload))
-	copy(payload, record.Payload)
-	return payload, true
+	return record.Payload, true
 }
 
 // Set stores payload under key with the given TTL.
@@ -332,7 +331,7 @@ func (c *BBoltCache) EvictExpired() (int, error) {
 			return nil
 		}
 		return b.ForEach(func(k, v []byte) error {
-			var record cacheRecord
+			var record cacheRecordMeta
 			if err := json.Unmarshal(v, &record); err != nil {
 				expiredKeys = append(expiredKeys, string(k))
 				return nil
@@ -490,8 +489,12 @@ func (c *BBoltCache) promoteToHot(key string, payload []byte, expiresAt, lastAcc
 			break
 		}
 		oldest := c.hotOrder[0]
+		c.hotOrder[0] = ""
 		c.hotOrder = c.hotOrder[1:]
 		delete(c.hot, oldest)
+	}
+	if cap(c.hotOrder) > 2*c.cfg.HotTierSize && len(c.hotOrder) <= c.cfg.HotTierSize {
+		c.hotOrder = append([]string(nil), c.hotOrder...)
 	}
 }
 
@@ -503,6 +506,14 @@ func (c *BBoltCache) removeFromHotOrder(key string) {
 			return
 		}
 	}
+}
+
+// cacheRecordMeta decodes only the metadata fields of a cacheRecord so expiry
+// and size-cap scans skip base64-decoding every cached payload.
+type cacheRecordMeta struct {
+	ExpiresAtUnix  int64 `json:"expires_at_unix"`
+	Size           int   `json:"size"`
+	LastAccessUnix int64 `json:"last_access_unix"`
 }
 
 // evictIfOverSize evicts LRU entries from bbolt and hot tier if total size
@@ -525,7 +536,7 @@ func (c *BBoltCache) evictIfOverSize() error {
 			return nil
 		}
 		return b.ForEach(func(k, v []byte) error {
-			var record cacheRecord
+			var record cacheRecordMeta
 			if err := json.Unmarshal(v, &record); err != nil {
 				return nil
 			}

@@ -929,7 +929,7 @@ func GenerateFromDiscoveries(gmailDisco, calendarDisco io.Reader) (*catalog.Cata
 			goPkg:         "google.golang.org/api/gmail/v1",
 			goCall:        "Users.Drafts.Create",
 		}),
-		makeOp(opSpec{
+		makeCalendarOp(opSpec{
 			opID:          "calendar.events.list",
 			title:         "List Calendar events",
 			summary:       "List events on the specified calendar.",
@@ -941,7 +941,7 @@ func GenerateFromDiscoveries(gmailDisco, calendarDisco io.Reader) (*catalog.Cata
 			goPkg:         "google.golang.org/api/calendar/v3",
 			goCall:        "Events.List",
 		}),
-		makeOp(opSpec{
+		makeCalendarOp(opSpec{
 			opID:          "calendar.calendarList.list",
 			title:         "List Calendar list",
 			summary:       "Returns the calendars on the user's calendar list.",
@@ -1043,37 +1043,7 @@ func catalogEmbeddedProfiles(_ *catalog.Catalog) [][]byte {
 // makeCalendarOp builds a catalog.Op for Calendar v3 ops. Identical to makeOp
 // but uses Version "v3".
 func makeCalendarOp(spec opSpec) catalog.Op {
-	return catalog.Op{
-		OpID:             spec.opID,
-		OpSchemaVersion:  1,
-		Title:            spec.title,
-		Summary:          spec.summary,
-		Service:          spec.service,
-		ServiceFamily:    spec.serviceFamily,
-		DefaultVariantID: spec.variantID,
-		Variants: []catalog.Variant{
-			{
-				VariantID:            spec.variantID,
-				VariantSchemaVersion: 1,
-				Version:              "v3",
-				Stability:            catalog.StabilityStable,
-				InterfaceKind:        catalog.InterfaceKindDiscoveryREST,
-				BackendKind:          catalog.BackendKindTypedRestSDK,
-				Preferred:            true,
-				RiskClass:            catalog.RiskClassRead,
-				AuthStrategy:         catalog.AuthStrategyBYOOAuth,
-				Binding: &catalog.Binding{
-					BindingSchemaVersion: 1,
-					AdapterKey:           "rest.typed-rest-sdk",
-					OperationKey:         spec.opID,
-					HTTP: &catalog.HTTPBinding{
-						Method: spec.httpMethod,
-						Path:   spec.httpPath,
-					},
-					GoPkg:  spec.goPkg,
-					GoCall: spec.goCall,
-				},
-			},
-		},
-	}
+	op := makeOp(spec)
+	op.Variants[0].Version = "v3"
+	return op
 }

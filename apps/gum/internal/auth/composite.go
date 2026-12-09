@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"fmt"
+	"sync"
 
 	"github.com/ehmo/gum/internal/dispatch"
 )
@@ -36,6 +37,10 @@ type CompositeResolver struct {
 	// error, just with GUM_OAUTH_MANAGED_CLIENT_NOT_READY when no scope is
 	// promoted.
 	GumOAuth Resolver
+
+	byoMu       sync.Mutex
+	byoCached   *ByoOAuth
+	byoCacheKey string
 }
 
 // NewDefaultCompositeResolver wires the production composite: live ADC fetch
@@ -46,10 +51,18 @@ type CompositeResolver struct {
 func NewDefaultCompositeResolver() *CompositeResolver {
 	c := &CompositeResolver{
 		ADC:      NewLiveADCResolver(),
-		APIKey:   NewAPIKeyResolver(),
 		GumOAuth: NewGumOAuth(),
 		Keyring:  NewOSKeyring(),
 		Profile:  DefaultAPIKeyProfile,
+	}
+	// Resolve API keys through c's current Profile and Keyring so updating
+	// c.Profile after construction (cmd/gum/root.go) picks up that profile's
+	// keychain entry rather than staying pinned to "default".
+	c.APIKey = &APIKeyResolver{
+		Lookup: func() string {
+			r := &APIKeyResolver{Keyring: c.keyring(), Profile: c.profile()}
+			return r.defaultLookup()
+		},
 	}
 	// SA wiring is opt-in: a bogus GUM_SERVICE_ACCOUNT_KEY must not crash
 	// gum startup. Failure to construct the resolver leaves c.SA nil and
@@ -100,7 +113,9 @@ func (c *CompositeResolver) byoResolver(scopeNames []string) (Resolver, error) {
 	if c.BYO != nil {
 		return c.BYO, nil
 	}
-	client, ok, err := LoadByoClient(c.keyring(), c.profile())
+	kb := c.keyring()
+	prof := c.profile()
+	client, ok, err := LoadByoClient(kb, prof)
 	if err != nil {
 		return nil, &AuthError{
 			Code:             "BYO_OAUTH_CLIENT_LOAD_FAILED",
@@ -118,12 +133,21 @@ func (c *CompositeResolver) byoResolver(scopeNames []string) (Resolver, error) {
 			UserMessage:      "Register your Google OAuth client with `gum auth use-oauth-client`, then run `gum login`.",
 		}
 	}
-	return NewDefaultByoOAuth(ByoOAuthConfig{
+	cacheKey := prof + "\x00" + client.ClientID + "\x00" + client.ClientSecret
+	c.byoMu.Lock()
+	defer c.byoMu.Unlock()
+	if c.byoCached != nil && c.byoCacheKey == cacheKey && c.byoCached.kb == kb {
+		return c.byoCached, nil
+	}
+	byo := NewByoOAuth(ByoOAuthConfig{
 		ClientID:     client.ClientID,
 		ClientSecret: client.ClientSecret,
-		Profile:      c.profile(),
+		Profile:      prof,
 		Scopes:       scopeNames,
-	}), nil
+	}, kb)
+	c.byoCached = byo
+	c.byoCacheKey = cacheKey
+	return byo, nil
 }
 
 // ResolveAuth is the dispatch.AuthResolver entry point. It looks at the

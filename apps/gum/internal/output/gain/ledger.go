@@ -25,6 +25,7 @@ package gain
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -567,6 +568,9 @@ func (l *Ledger) writeHeaderLocked() error {
 func (l *Ledger) Append(e Entry) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.file == nil {
+		return errors.New("gain: ledger is closed")
+	}
 
 	if e.Timestamp == "" {
 		e.Timestamp = time.Now().UTC().Format(time.RFC3339Nano)
@@ -624,6 +628,7 @@ func (l *Ledger) rotateLocked() error {
 	if err := l.file.Close(); err != nil {
 		return fmt.Errorf("close before rotate: %w", err)
 	}
+	l.file = nil
 	if err := os.Rename(l.path, rotated); err != nil {
 		return fmt.Errorf("rename: %w", err)
 	}

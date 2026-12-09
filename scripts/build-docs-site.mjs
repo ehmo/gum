@@ -411,12 +411,21 @@ function highlightCode(body, lang) {
 function highlightShell(body) {
   return body.split("\n").map((line) => {
     if (/^\s*#/.test(line)) return `<span class="tok-comment">${escapeHtml(line)}</span>`;
-    let out = escapeHtml(line);
-    out = out.replace(/(&quot;.*?&quot;|&#39;.*?&#39;)/g, '<span class="tok-string">$1</span>');
-    out = out.replace(/(\s|^)(--?[a-zA-Z0-9][a-zA-Z0-9-]*)(?=\s|=|$)/g, '$1<span class="tok-flag">$2</span>');
-    out = out.replace(/^(\s*)([A-Za-z_][A-Za-z0-9_.-]*)(?=\s|$)/, '$1<span class="tok-command">$2</span>');
-    out = out.replace(/(\s)(\|)(\s)/g, '$1<span class="tok-pipe">$2</span>$3');
-    return out;
+    const escaped = escapeHtml(line);
+    let firstTokenDone = false;
+    return escaped.replace(
+      /(&quot;.*?&quot;|&#39;.*?&#39;)|(\s|^)(--?[a-zA-Z0-9][a-zA-Z0-9-]*)(?=\s|=|$)|(\s)(\|)(\s)|^(\s*)([A-Za-z_][A-Za-z0-9_.-]*)(?=\s|$)/g,
+      (match, str, flagPre, flag, pipePre, pipe, pipePost, cmdPre, cmd) => {
+        if (str) return `<span class="tok-string">${str}</span>`;
+        if (flag) return `${flagPre}<span class="tok-flag">${flag}</span>`;
+        if (pipe) return `${pipePre}<span class="tok-pipe">${pipe}</span>${pipePost}`;
+        if (cmd && !firstTokenDone) {
+          firstTokenDone = true;
+          return `${cmdPre}<span class="tok-command">${cmd}</span>`;
+        }
+        return match;
+      },
+    );
   }).join("\n");
 }
 

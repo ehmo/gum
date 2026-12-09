@@ -33,6 +33,7 @@ var forbidden = []edge{
 
 func TestNoCyclicImports(t *testing.T) {
 	cfg := &packages.Config{
+		Dir:  "../..",
 		Mode: packages.NeedName | packages.NeedImports | packages.NeedDeps,
 	}
 	pkgs, err := packages.Load(cfg, "./...")

@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 )
 
 const (
@@ -110,11 +112,35 @@ func NewRegistry(defs []Definition) (Registry, error) {
 	return registry, nil
 }
 
+var (
+	defaultRegistryMu   sync.RWMutex
+	defaultRegistryPtr  *Definition
+	defaultRegistryLen  int
+	defaultRegistryData Registry
+)
+
 func DefaultRegistry() Registry {
+	var ptr *Definition
+	if len(defaultDefinitions) > 0 {
+		ptr = &defaultDefinitions[0]
+	}
+	defaultRegistryMu.RLock()
+	if defaultRegistryPtr == ptr && defaultRegistryLen == len(defaultDefinitions) && defaultRegistryData.byName != nil {
+		reg := defaultRegistryData
+		defaultRegistryMu.RUnlock()
+		return reg
+	}
+	defaultRegistryMu.RUnlock()
+
 	registry, err := NewRegistry(defaultDefinitions)
 	if err != nil {
 		panic(err)
 	}
+	defaultRegistryMu.Lock()
+	defaultRegistryPtr = ptr
+	defaultRegistryLen = len(defaultDefinitions)
+	defaultRegistryData = registry
+	defaultRegistryMu.Unlock()
 	return registry
 }
 
@@ -163,15 +189,7 @@ func summaryFor(skill Skill) Summary {
 }
 
 func cloneSkill(skill Skill) Skill {
-	return Skill{
-		Name:    skill.Name,
-		Version: skill.Version,
-		Summary: skill.Summary,
-		MinGum:  skill.MinGum,
-		SHA256:  skill.SHA256,
-		Bytes:   skill.Bytes,
-		Body:    string([]byte(skill.Body)),
-	}
+	return skill
 }
 
 func ValidName(raw string) bool {
@@ -212,8 +230,12 @@ func parseSemver(raw string) (semver, error) {
 			if ch < '0' || ch > '9' {
 				return semver{}, errors.New("version components must be numeric")
 			}
-			values[i] = values[i]*10 + int(ch-'0')
 		}
+		n, err := strconv.Atoi(part)
+		if err != nil {
+			return semver{}, errors.New("version component out of range")
+		}
+		values[i] = n
 	}
 	return semver{major: values[0], minor: values[1], patch: values[2]}, nil
 }

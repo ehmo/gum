@@ -90,16 +90,27 @@ func requestFieldSchema(f RequestField) (map[string]any, error) {
 		sub["description"] = f.Description
 	}
 
-	if len(f.Enum) > 0 {
+	if f.Type == "array" {
+		items := map[string]any{}
+		if f.ItemType != "" {
+			items["type"] = f.ItemType
+		}
+		if len(f.Enum) > 0 {
+			vals := make([]any, len(f.Enum))
+			for i, e := range f.Enum {
+				vals[i] = e
+			}
+			items["enum"] = vals
+		}
+		if len(items) > 0 {
+			sub["items"] = items
+		}
+	} else if len(f.Enum) > 0 {
 		vals := make([]any, len(f.Enum))
 		for i, e := range f.Enum {
 			vals[i] = e
 		}
 		sub["enum"] = vals
-	}
-
-	if f.Type == "array" && f.ItemType != "" {
-		sub["items"] = map[string]any{"type": f.ItemType}
 	}
 
 	if f.HasDefault() {
