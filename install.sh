@@ -73,12 +73,15 @@ resolve_version() {
     return
   fi
   local api="https://api.github.com/repos/${GUM_REPO}/releases/latest"
-  # Prefer gh if available (handles auth + rate limits); fall back to curl.
+  # Prefer gh if available and authenticated; fall back to curl if gh fails.
   if command -v gh >/dev/null 2>&1; then
-    gh api "repos/${GUM_REPO}/releases/latest" --jq '.tag_name'
-  else
-    curl -fsSL "${api}" | sed -nE 's/.*"tag_name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n1
+    local tag
+    if tag=$(gh api "repos/${GUM_REPO}/releases/latest" --jq '.tag_name' 2>/dev/null) && [[ -n "${tag}" ]]; then
+      printf '%s\n' "${tag}"
+      return
+    fi
   fi
+  curl -fsSL "${api}" | sed -nE 's/.*"tag_name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n1
 }
 
 # Pre-install PATH check. Warns when another binary named `gum` is already
@@ -108,6 +111,9 @@ preinstall_path_check() {
     warn "  Two options:"
     warn "    1. Install under a different name: GUM_PREFIX=${GUM_PREFIX}; mv ${GUM_PREFIX}/gum ${GUM_PREFIX}/ehmo-gum"
     warn "    2. Uninstall charmbracelet/gum (brew uninstall gum) before re-running this installer."
+    if [[ "${GUM_FORCE}" != "1" ]]; then
+      die "PATH conflict; set GUM_FORCE=1 to proceed" 5
+    fi
   elif [[ "${first_line}" == *"dispatch kernel"* ]]; then
     log "existing ehmo/gum at ${existing} will be replaced by version in ${GUM_PREFIX}"
   else

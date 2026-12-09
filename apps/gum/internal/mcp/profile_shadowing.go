@@ -31,16 +31,12 @@ func (s *Server) SetSuppressLossyWarnings(suppress bool) {
 // allows ("the stderr / log line"). Structured fields carry the class, target,
 // and both values; msg carries the exact wire text.
 func (s *Server) warnShadowedProfile(rootPath string, inv *dispatch.Invocation) {
-	if s.suppressLossyWarnings || inv == nil || rootPath == "" {
+	if s.suppressLossyWarnings || inv == nil {
 		return
 	}
 
 	catalogName := s.catalogProfileNameForInvocation(inv)
 	if catalogName == "" {
-		return
-	}
-	catalogProfile, ok := profile.BuiltinLookup(catalogName)
-	if !ok {
 		return
 	}
 
@@ -56,7 +52,17 @@ func (s *Server) warnShadowedProfile(rootPath string, inv *dispatch.Invocation) 
 	if source != profile.SourceProjectLocal && source != profile.SourceUserGlobal {
 		return // the catalog body won; nothing displaced it
 	}
+	s.warnShadowedResolvedProfile(target, catalogName, override)
+}
 
+func (s *Server) warnShadowedResolvedProfile(target, catalogName string, override *profile.Profile) {
+	if s.suppressLossyWarnings || catalogName == "" || override == nil {
+		return
+	}
+	catalogProfile, ok := profile.BuiltinLookup(catalogName)
+	if !ok {
+		return
+	}
 	for _, w := range profile.DetectShadowing(target, catalogProfile, override) {
 		s.log().Warn(w.String(),
 			"class", profile.WarnOverrideDisablesLossyStage,

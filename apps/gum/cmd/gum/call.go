@@ -252,7 +252,7 @@ func newCallCmd() *cobra.Command {
 				if rerr := renderStructured(out, format, v); rerr != nil {
 					return rerr
 				}
-				printShapingNotice(cmd.ErrOrStderr(), res)
+				printShapingNoticeWithHint(cmd.ErrOrStderr(), res, "--output raw")
 				return nil
 			}
 			if len(res.Body) > 0 {
@@ -260,7 +260,7 @@ func newCallCmd() *cobra.Command {
 				if !strings.HasSuffix(string(res.Body), "\n") {
 					_, _ = fmt.Fprintln(out)
 				}
-				printShapingNotice(cmd.ErrOrStderr(), res)
+				printShapingNoticeWithHint(cmd.ErrOrStderr(), res, "--output raw")
 				return nil
 			}
 			if res.StructuredContent != nil {
@@ -268,7 +268,7 @@ func newCallCmd() *cobra.Command {
 				_, _ = out.Write(b)
 				_, _ = fmt.Fprintln(out)
 			}
-			printShapingNotice(cmd.ErrOrStderr(), res)
+			printShapingNoticeWithHint(cmd.ErrOrStderr(), res, "--output raw")
 			return nil
 		},
 	}

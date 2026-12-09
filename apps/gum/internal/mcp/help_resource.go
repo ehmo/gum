@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/ehmo/gum/internal/embedded"
 	"github.com/ehmo/gum/internal/help/topics"
@@ -152,11 +153,36 @@ func (s *Server) handleHelpTopicRead(_ context.Context, req *sdkmcp.ReadResource
 	}, nil
 }
 
+var (
+	helpManifestMu   sync.RWMutex
+	helpManifestPtr  *byte
+	helpManifestLen  int
+	helpManifestData *helpTopicsManifest
+)
+
 func loadHelpManifest() (*helpTopicsManifest, error) {
+	raw := embedded.HelpTopicsJSON
+	var ptr *byte
+	if len(raw) > 0 {
+		ptr = &raw[0]
+	}
+	helpManifestMu.RLock()
+	if helpManifestData != nil && helpManifestPtr == ptr && helpManifestLen == len(raw) {
+		m := helpManifestData
+		helpManifestMu.RUnlock()
+		return m, nil
+	}
+	helpManifestMu.RUnlock()
+
 	var m helpTopicsManifest
-	if err := json.Unmarshal(embedded.HelpTopicsJSON, &m); err != nil {
+	if err := json.Unmarshal(raw, &m); err != nil {
 		return nil, err
 	}
+	helpManifestMu.Lock()
+	helpManifestPtr = ptr
+	helpManifestLen = len(raw)
+	helpManifestData = &m
+	helpManifestMu.Unlock()
 	return &m, nil
 }
 

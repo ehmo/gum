@@ -198,28 +198,45 @@ func (i *Index) Search(query string, topK int) []SearchResult {
 	}
 
 	N := float64(i.params.N)
+	if i.params.AvgDL <= 0 || N <= 0 {
+		return nil
+	}
+	type scoredTerm struct {
+		term string
+		idf  float64
+	}
+	terms := make([]scoredTerm, 0, len(uniqueTokens))
+	for _, term := range uniqueTokens {
+		df := float64(i.df[term])
+		if df == 0 {
+			continue
+		}
+		terms = append(terms, scoredTerm{
+			term: term,
+			idf:  math.Log((N-df+0.5)/(df+0.5) + 1),
+		})
+	}
+	if len(terms) == 0 {
+		return nil
+	}
+
 	results := make([]SearchResult, 0)
+	k1 := i.params.K1
+	k1Plus1 := k1 + 1
+	b := i.params.B
+	oneMinusB := 1 - b
+	invAvgDL := b / i.params.AvgDL
 
 	for _, doc := range i.docs {
 		score := 0.0
-		docLen := float64(doc.Length)
+		docNormBase := k1 * (oneMinusB + float64(doc.Length)*invAvgDL)
 
-		for _, term := range uniqueTokens {
-			df := float64(i.df[term])
-			if df == 0 {
-				continue
-			}
-			f := float64(doc.Tokens[term])
+		for _, t := range terms {
+			f := float64(doc.Tokens[t.term])
 			if f == 0 {
 				continue
 			}
-
-			// IDF with smoothing
-			idf := math.Log((N-df+0.5)/(df+0.5) + 1)
-
-			// BM25 TF component
-			norm := f * (i.params.K1 + 1) / (f + i.params.K1*(1-i.params.B+i.params.B*docLen/i.params.AvgDL))
-			score += idf * norm
+			score += t.idf * (f * k1Plus1 / (f + docNormBase))
 		}
 
 		if score > 0 {
@@ -265,34 +282,11 @@ func (i *Index) Save(dir string) error {
 		return fmt.Errorf("embed: create index dir: %w", err)
 	}
 
-	// Build sorted docs with sorted token maps
-	docs := make([]indexDoc, len(i.docs))
-	for idx, doc := range i.docs {
-		sortedTokens := make(map[string]int, len(doc.Tokens))
-		for k, v := range doc.Tokens {
-			sortedTokens[k] = v
-		}
-		docs[idx] = indexDoc{
-			OpID:         doc.OpID,
-			Tokens:       sortedTokens,
-			Length:       doc.Length,
-			Summary:      doc.Summary,
-			RiskClass:    doc.RiskClass,
-			AuthStrategy: doc.AuthStrategy,
-		}
-	}
-
-	// Build sorted df map
-	sortedDF := make(map[string]int, len(i.df))
-	for k, v := range i.df {
-		sortedDF[k] = v
-	}
-
 	file := indexFile{
 		Version: "bm25-only-v1",
 		Params:  i.params,
-		Docs:    docs,
-		DF:      sortedDF,
+		Docs:    i.docs,
+		DF:      i.df,
 	}
 
 	data, err := marshalDeterministic(file)
@@ -330,6 +324,9 @@ func Load(dir string) (*Index, error) {
 	if file.Docs == nil {
 		return nil, fmt.Errorf("%w: missing docs", ErrIndexCorrupt)
 	}
+	if file.DF == nil || file.Params.N != len(file.Docs) || (len(file.Docs) > 0 && file.Params.AvgDL <= 0) {
+		return nil, fmt.Errorf("%w: invalid index metadata", ErrIndexCorrupt)
+	}
 
 	return &Index{
 		params: file.Params,
@@ -341,8 +338,6 @@ func Load(dir string) (*Index, error) {
 var (
 	// ErrCatalogEmpty is returned by Build when the catalog has zero ops.
 	ErrCatalogEmpty = errors.New("BM25_CATALOG_EMPTY")
-	// ErrBuildFailed is returned by Build on internal processing failure.
-	ErrBuildFailed = errors.New("BM25_BUILD_FAILED")
 	// ErrIndexCorrupt is returned by Load when the on-disk data fails validation.
 	ErrIndexCorrupt = errors.New("BM25_INDEX_CORRUPT")
 )

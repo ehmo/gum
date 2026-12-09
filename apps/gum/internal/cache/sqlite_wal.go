@@ -104,6 +104,7 @@ func OpenSQLiteWAL(cfg SQLiteConfig) (*SQLiteWALCache, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("cache: create kv table: %w", err)
 	}
+	_ = os.Chmod(cfg.Path, 0o600)
 	return &SQLiteWALCache{db: db, path: cfg.Path}, nil
 }
 
@@ -221,9 +222,11 @@ func (im *Import) Commit() error {
 	}
 	im.done = true
 	if err := im.Add(SentinelKey, []byte(SentinelValue), 0); err != nil {
+		_ = im.stmt.Close()
 		_ = im.tx.Rollback()
 		return err
 	}
+	_ = im.stmt.Close()
 	if err := im.tx.Commit(); err != nil {
 		return fmt.Errorf("cache: commit migration transaction: %w", err)
 	}
@@ -237,8 +240,65 @@ func (im *Import) Rollback() error {
 		return nil
 	}
 	im.done = true
+	_ = im.stmt.Close()
 	if err := im.tx.Rollback(); err != nil {
 		return fmt.Errorf("cache: roll back migration transaction: %w", err)
 	}
 	return nil
+}
+
+// DeleteWhere removes every non-sentinel entry for which match returns true
+// and reports how many rows were deleted. Satisfies HTTPPurger so
+// `gum cache clear` works against a migrated http-wal.db.
+func (s *SQLiteWALCache) DeleteWhere(match func(key string, payload []byte) bool) (int, error) {
+	rows, err := s.db.Query(`SELECT key, value FROM kv WHERE key != ?`, SentinelKey)
+	if err != nil {
+		return 0, fmt.Errorf("cache: sqlite scan for delete: %w", err)
+	}
+	var toDelete []string
+	for rows.Next() {
+		var k string
+		var v []byte
+		if err := rows.Scan(&k, &v); err == nil && match(k, v) {
+			toDelete = append(toDelete, k)
+		}
+	}
+	_ = rows.Close()
+	if len(toDelete) == 0 {
+		return 0, nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, fmt.Errorf("cache: sqlite begin delete: %w", err)
+	}
+	for _, k := range toDelete {
+		if _, err := tx.Exec(`DELETE FROM kv WHERE key = ?`, k); err != nil {
+			_ = tx.Rollback()
+			return 0, fmt.Errorf("cache: sqlite delete %q: %w", k, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("cache: sqlite commit delete: %w", err)
+	}
+	return len(toDelete), nil
+}
+
+// ForEachPayload visits every unexpired non-sentinel entry. Satisfies
+// HTTPWalker so `gum cache stats` measures a migrated http-wal.db.
+func (s *SQLiteWALCache) ForEachPayload(visit func(key string, payload []byte)) error {
+	now := time.Now().Unix()
+	rows, err := s.db.Query(`SELECT key, value, expires_at_unix FROM kv WHERE key != ?`, SentinelKey)
+	if err != nil {
+		return fmt.Errorf("cache: sqlite scan payloads: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var k string
+		var v []byte
+		var exp int64
+		if err := rows.Scan(&k, &v, &exp); err == nil && (exp == 0 || exp > now) {
+			visit(k, v)
+		}
+	}
+	return rows.Err()
 }

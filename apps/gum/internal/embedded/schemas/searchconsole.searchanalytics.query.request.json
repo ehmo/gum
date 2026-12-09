@@ -13,7 +13,7 @@
       "type": "string"
     },
     "dataState": {
-      "description": "Whether to include fresh/partial data.",
+      "description": "Whether to include fresh/partial data (hourly_all required for hour dimension).",
       "enum": [
         "all",
         "final",
@@ -22,7 +22,7 @@
       "type": "string"
     },
     "dimensionFilterGroups": {
-      "description": "Filter groups (nested; pass as JSON via dimensionFilterGroups:=...).",
+      "description": "Filter groups with filters or filterLists (nested; pass as JSON via dimensionFilterGroups:=...).",
       "items": {
         "type": "object"
       },
@@ -30,15 +30,17 @@
     },
     "dimensions": {
       "description": "Group results by these dimensions (repeatable).",
-      "enum": [
-        "date",
-        "query",
-        "page",
-        "country",
-        "device",
-        "searchAppearance"
-      ],
       "items": {
+        "enum": [
+          "date",
+          "query",
+          "page",
+          "country",
+          "device",
+          "searchAppearance",
+          "hour",
+          "brandedClassification"
+        ],
         "type": "string"
       },
       "type": "array"
@@ -54,7 +56,16 @@
       "format": "int64",
       "type": "integer"
     },
+    "scope": {
+      "description": "Performance scope: overall (default) or generativeAi (generative AI features for web, webMultimodal, and discover; data from 2026-05-18; omits position and query breakdowns).",
+      "enum": [
+        "overall",
+        "generativeAi"
+      ],
+      "type": "string"
+    },
     "siteUrl": {
+      "description": "Search Console property identifier from sites.list (https://example.com/, sc-domain:example.com, or sc-creator-profile:... for platform properties).",
       "type": "string"
     },
     "startDate": {
@@ -69,9 +80,10 @@
       "type": "integer"
     },
     "type": {
-      "description": "Search type to filter on.",
+      "description": "Search type to filter on (default: web).",
       "enum": [
         "web",
+        "webMultimodal",
         "image",
         "video",
         "news",

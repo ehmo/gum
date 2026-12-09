@@ -6,6 +6,9 @@
       "type": "boolean"
     },
     "ranges": {
+      "items": {
+        "type": "string"
+      },
       "type": "array"
     },
     "spreadsheetId": {

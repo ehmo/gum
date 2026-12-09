@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/ehmo/gum/internal/testmatrix"
@@ -40,13 +41,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	groups, err := testmatrix.ParseFile(*matrixPath)
+	resolvedMatrix := *matrixPath
+	if !filepath.IsAbs(resolvedMatrix) && *workDir != "" && *workDir != "." {
+		resolvedMatrix = filepath.Join(*workDir, resolvedMatrix)
+	}
+	groups, err := testmatrix.ParseFile(resolvedMatrix)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "test-matrix: parse %s: %v\n", *matrixPath, err)
+		_, _ = fmt.Fprintf(stderr, "test-matrix: parse %s: %v\n", resolvedMatrix, err)
 		return 2
 	}
 	if len(groups) == 0 {
-		_, _ = fmt.Fprintf(stderr, "test-matrix: no groups parsed from %s\n", *matrixPath)
+		_, _ = fmt.Fprintf(stderr, "test-matrix: no groups parsed from %s\n", resolvedMatrix)
 		return 2
 	}
 

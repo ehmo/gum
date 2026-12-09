@@ -79,6 +79,9 @@ func newGainCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if !gain.Enabled(name) {
+				return fmt.Errorf("gain ledger is disabled for profile %q (unset GUM_GAIN_DISABLED or set gain.enabled = true)", name.String())
+			}
 			path, err := gain.DefaultPath(name)
 			if err != nil {
 				return fmt.Errorf("open ledger: %w", err)
@@ -166,11 +169,13 @@ func writeStatsByOp(out io.Writer, format string, byOp map[string]gain.Stats) er
 	}
 }
 
-// gainWindow returns the GainResult window label. A --since bound replaces
-// the default label, which would otherwise claim a wider window than the
-// numbers cover.
+// gainWindow returns the GainResult window label. History mode keeps its
+// "history:since:<ts>" prefix to match the §13 GainResult schema pattern.
 func gainWindow(defaultLabel, sinceStr string) string {
 	if sinceStr != "" {
+		if defaultLabel == "history" {
+			return "history:since:" + sinceStr
+		}
 		return "since:" + sinceStr
 	}
 	return defaultLabel

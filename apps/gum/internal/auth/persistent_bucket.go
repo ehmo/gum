@@ -151,6 +151,9 @@ func (b *PersistentBucket) Take(opID, credsID string, cost int64) error {
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.closed {
+		return fmt.Errorf("auth: read bucket state: persistent bucket closed")
+	}
 
 	var state bucketState
 	err := b.db.View(func(tx *bolt.Tx) error {
@@ -181,8 +184,6 @@ func (b *PersistentBucket) Take(opID, credsID string, cost int64) error {
 
 	// Check retry-after freeze
 	if state.RetryAfterUnixNano > 0 && now.UnixNano() < state.RetryAfterUnixNano {
-		// Persist current state
-		_ = b.persistState(key, state)
 		return ErrRateLimited
 	}
 
@@ -227,6 +228,9 @@ func (b *PersistentBucket) Update(opID, credsID string, retryAfter time.Duration
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.closed {
+		return
+	}
 
 	var state bucketState
 	_ = b.db.View(func(tx *bolt.Tx) error {

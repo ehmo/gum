@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ehmo/gum/internal/httputil"
@@ -81,10 +82,12 @@ type ByoOAuthConfig struct {
 // from the KeyringBackend, exchanges it for an access token (refreshing on expiry),
 // and stores updated refresh tokens back to the keyring.
 type ByoOAuth struct {
-	cfg    ByoOAuthConfig
-	kb     KeyringBackend
-	cached *Credentials
-	client *http.Client
+	cfg          ByoOAuthConfig
+	kb           KeyringBackend
+	mu           sync.Mutex
+	cached       *Credentials
+	cachedScopes []string
+	client       *http.Client
 	// BrowserOpener launches the user's browser at the authorization URL
 	// during interactive Login. nil means "do not open" (tests drive the
 	// loopback callback directly; the CLI wires a real opener).
@@ -210,21 +213,31 @@ type tokenResponse struct {
 // for a fresh access token, stores any new refresh token, and returns the Credentials.
 // Returns *AuthError with Code="NO_REFRESH_TOKEN" if no token is cached.
 func (b *ByoOAuth) Acquire(ctx context.Context) (*Credentials, error) {
-	// Return cached credentials if still valid (with 30s buffer).
-	if b.cached != nil && time.Now().Before(b.cached.ExpiresAt.Add(-30*time.Second)) {
-		return b.cached, nil
+	return b.acquireForScopes(ctx, b.cfg.Scopes)
+}
+
+func (b *ByoOAuth) acquireForScopes(ctx context.Context, scopes []string) (*Credentials, error) {
+	// Return cached credentials if still valid (with 30s buffer) and covering
+	// all requested scopes.
+	b.mu.Lock()
+	if b.cached != nil && time.Now().Before(b.cached.ExpiresAt.Add(-30*time.Second)) &&
+		scopesSatisfied(b.cachedScopes, scopes) {
+		cached := b.cached
+		b.mu.Unlock()
+		return cached, nil
 	}
+	b.mu.Unlock()
 
 	// Look up the stored grant for this client. The grant is reused only when
 	// it covers every requested scope (superset match); a missing, unreadable,
 	// or insufficient grant routes to re-authorization with the requested
 	// scopes so `gum login` / JIT consents to exactly what is missing.
 	grant, ok, err := b.loadGrant()
-	if err != nil || !ok || grant.RefreshToken == "" || !scopesSatisfied(grant.Scopes, b.cfg.Scopes) {
+	if err != nil || !ok || grant.RefreshToken == "" || !scopesSatisfied(grant.Scopes, scopes) {
 		return nil, &AuthError{
 			Code:             "NO_REFRESH_TOKEN",
 			Strategy:         "byo_oauth",
-			RequiredScopes:   append([]string{}, b.cfg.Scopes...),
+			RequiredScopes:   append([]string{}, scopes...),
 			SetupCommand:     "gum login",
 			HumanRemediation: "no stored authorization for these scopes; run `gum login` (gum also prompts to authorize on first use)",
 			UserMessage:      "Authorize gum to access these scopes — run `gum login`.",
@@ -313,11 +326,18 @@ func (b *ByoOAuth) Acquire(ctx context.Context) (*Credentials, error) {
 	creds := &Credentials{
 		Token:              tr.AccessToken,
 		ExpiresAt:          time.Now().Add(time.Duration(tr.ExpiresIn) * time.Second),
-		Scopes:             b.cfg.Scopes,
+		Scopes:             append([]string{}, scopes...),
 		StrategyName:       "byo_oauth",
 		SubjectFingerprint: byoSubjectFingerprint(subject, refreshToken),
 	}
+	cachedScopes := grant.Scopes
+	if len(cachedScopes) == 0 {
+		cachedScopes = scopes
+	}
+	b.mu.Lock()
 	b.cached = creds
+	b.cachedScopes = append([]string{}, cachedScopes...)
+	b.mu.Unlock()
 	return creds, nil
 }
 
@@ -384,7 +404,10 @@ func (b *ByoOAuth) Revoke(ctx context.Context) error {
 		b.revokeRemote(ctx, grant.RefreshToken)
 	}
 	err := b.kb.Delete(b.keyringKey())
+	b.mu.Lock()
 	b.cached = nil
+	b.cachedScopes = nil
+	b.mu.Unlock()
 	return err
 }
 
@@ -415,5 +438,8 @@ func (b *ByoOAuth) revokeRemote(ctx context.Context, token string) {
 
 // Resolve satisfies the auth.Resolver interface by calling Acquire.
 func (b *ByoOAuth) Resolve(ctx context.Context, scopes []string) (*Credentials, error) {
-	return b.Acquire(ctx)
+	if len(scopes) == 0 {
+		scopes = b.cfg.Scopes
+	}
+	return b.acquireForScopes(ctx, scopes)
 }

@@ -8,7 +8,10 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
+	"time"
 
+	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 )
 
@@ -43,6 +46,9 @@ type ServiceAccountResolver struct {
 	// Google's edge to an httptest server. Empty means use the JSON's
 	// token_uri (Google's default oauth2 endpoint).
 	TokenURLOverride string
+
+	tokMu    sync.Mutex
+	tokCache map[string]*oauth2.Token
 }
 
 // NewServiceAccountResolver constructs a resolver from the JSON key file
@@ -110,6 +116,21 @@ func (r *ServiceAccountResolver) Resolve(ctx context.Context, scopes []string) (
 			HumanRemediation: "construct ServiceAccountResolver via NewServiceAccountResolver(path) before calling Resolve",
 		}
 	}
+	cacheKey := strings.Join(sortedUniqueScopes(scopes), " ") + "\x00" + r.TokenURLOverride
+	r.tokMu.Lock()
+	if cached := r.tokCache[cacheKey]; cached != nil && cached.AccessToken != "" &&
+		(cached.Expiry.IsZero() || time.Now().Before(cached.Expiry.Add(-30*time.Second))) {
+		r.tokMu.Unlock()
+		return &Credentials{
+			Token:              cached.AccessToken,
+			ExpiresAt:          cached.Expiry,
+			Scopes:             append([]string{}, scopes...),
+			StrategyName:       "service_account_key",
+			SubjectFingerprint: serviceAccountFingerprint(r.clientEmail),
+		}, nil
+	}
+	r.tokMu.Unlock()
+
 	cfg, err := google.JWTConfigFromJSON(r.keyBytes, scopes...)
 	if err != nil {
 		return nil, &AuthError{
@@ -129,6 +150,12 @@ func (r *ServiceAccountResolver) Resolve(ctx context.Context, scopes []string) (
 			HumanRemediation: fmt.Sprintf("service-account token exchange failed: %v", err),
 		}
 	}
+	r.tokMu.Lock()
+	if r.tokCache == nil {
+		r.tokCache = map[string]*oauth2.Token{}
+	}
+	r.tokCache[cacheKey] = tok
+	r.tokMu.Unlock()
 	return &Credentials{
 		Token:              tok.AccessToken,
 		ExpiresAt:          tok.Expiry,

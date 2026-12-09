@@ -78,14 +78,28 @@ func (s *Server) scopeUpgradeResult(ctx context.Context, req *sdkmcp.CallToolReq
 	if !clientSupportsFormElicitation(req) {
 		return nil, false
 	}
-	if req.Params != nil && len(req.Params.InputResponses) > 0 {
-		// A retry that carried other input responses but not ours. Asking
-		// again would spin the SDK retry loop, so take it as a refusal.
+	if hasScopeUpgradeResponse(req) {
+		// A retry that already carried a scope-upgrade response for another
+		// request ID. Asking again would spin the SDK retry loop, so take it as
+		// a refusal. Unrelated responses (e.g. gum.roots from the session's
+		// first roots/list handshake) must not suppress scope elicitation.
 		return nil, false
 	}
 	return &sdkmcp.CallToolResult{
 		InputRequests: sdkmcp.InputRequestMap{id: scopeUpgradeElicitParams(upReq)},
 	}, true
+}
+
+func hasScopeUpgradeResponse(req *sdkmcp.CallToolRequest) bool {
+	if req == nil || req.Params == nil {
+		return false
+	}
+	for k := range req.Params.InputResponses {
+		if strings.HasPrefix(k, scopeUpgradeIDPrefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // clientSupportsFormElicitation reports whether this request's client declared

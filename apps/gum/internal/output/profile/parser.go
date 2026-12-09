@@ -605,12 +605,22 @@ func splitTopLevelCommas(s string) []string {
 	var parts []string
 	depth, start := 0, 0
 	inStr := false
+	escaped := false
 	for i := 0; i < len(s); i++ {
 		c := s[i]
+		if inStr {
+			if escaped {
+				escaped = false
+			} else if c == '\\' {
+				escaped = true
+			} else if c == '"' {
+				inStr = false
+			}
+			continue
+		}
 		switch {
-		case c == '"' && (i == 0 || s[i-1] != '\\'):
-			inStr = !inStr
-		case inStr:
+		case c == '"':
+			inStr = true
 		case c == '{' || c == '[':
 			depth++
 		case c == '}' || c == ']':

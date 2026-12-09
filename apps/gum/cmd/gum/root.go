@@ -488,7 +488,11 @@ func newDefaultDispatcher() dispatch.Dispatcher {
 // warning. Dropping the profile widens the response rather than narrowing it,
 // so the call still runs; the warning is what keeps a typo from passing unseen.
 func profileHierarchyLookup(name string) (*outprofile.Profile, bool) {
-	p, source, err := outprofile.ResolveProfile(profileSearchRoot(), name, outprofile.BuiltinLookup)
+	return profileHierarchyLookupForRoot(profileSearchRoot(), name)
+}
+
+func profileHierarchyLookupForRoot(root, name string) (*outprofile.Profile, bool) {
+	p, source, err := outprofile.ResolveProfile(root, name, outprofile.BuiltinLookup)
 	if err != nil {
 		if !errors.Is(err, outprofile.ErrProfileNotFound) {
 			slog.Warn("profile resolution failed", "profile", name, "error", err)
@@ -519,7 +523,10 @@ func warnIfFilesystemLayerShadows(name string, source outprofile.ResolutionSourc
 // profileOverrideBindings returns the merged §9.2 [override_bindings] table for
 // the working directory, project-local beating user-global on a shared key.
 func profileOverrideBindings() map[string]string {
-	root := profileSearchRoot()
+	return profileOverrideBindingsForRoot(profileSearchRoot())
+}
+
+func profileOverrideBindingsForRoot(root string) map[string]string {
 	bindings, err := outprofile.LoadOverrideBindings(root)
 	if err != nil {
 		slog.Warn("override_bindings load failed", "error", err)
@@ -567,12 +574,11 @@ func newDefaultDispatcherForProfile(profile string) dispatch.Dispatcher {
 }
 
 // newDefaultCodeDispatcherForProfile is used by the top-level `gum code` CLI
-// path. gum.code itself has auth_strategy=none, so a trivial local script must
-// not block on OS-keyring profile scope loading before dispatch starts. Scripts
-// that call scoped Google ops still route through the same dispatcher policy and
-// fail closed without preloaded scopes.
+// path. LoadScopes is lazy: it runs only when a script invokes a scoped Google
+// op (never for pure local scripts like `gum code 'gum_print(1+2)'`), so wiring
+// it here lets scripts call authenticated APIs without stalling local runs.
 func newDefaultCodeDispatcherForProfile(profile string) dispatch.Dispatcher {
-	disp, _ := newDefaultDispatcherWithCloserAndScopeLoading(profile, false, false, nil)
+	disp, _ := newDefaultDispatcherWithCloserAndScopeLoading(profile, false, true, nil)
 	return disp
 }
 
@@ -588,9 +594,11 @@ func newDefaultDispatcherWithCloser(profile string, buffered bool) (dispatch.Dis
 // newMCPDispatcherWithCloser is newDefaultDispatcherWithCloser plus the spec
 // §13 managed-scope re-consent. Only the MCP server gets it: a SCOPE_MISSING
 // refusal there has no terminal to fall back to, which is what the elicitation
-// flow exists to solve. stderr carries the authorization URL.
+// flow exists to solve. stderr carries the authorization URL. Project-local
+// $PWD profile walking is disabled on the kernel because MCP owns project-local
+// resolution via negotiated client roots (§9.2).
 func newMCPDispatcherWithCloser(profile string, stderr io.Writer) (dispatch.Dispatcher, func() error) {
-	return newDefaultDispatcherWithCloserAndScopeLoading(profile, true, true, newScopeUpgradeLogin(profile, stderr))
+	return newDefaultDispatcherWithOptions(profile, true, true, newScopeUpgradeLogin(profile, stderr), true)
 }
 
 // newDispatcherConfigForProfile assembles the kernel's policy wiring for one
@@ -669,6 +677,10 @@ func teeConfigForProfile(profile, profileDataDir string) dispatch.TeeConfig {
 }
 
 func newDefaultDispatcherWithCloserAndScopeLoading(profile string, buffered, loadProfileScopes bool, scopeUpgradeLogin dispatch.ScopeUpgradeLogin) (dispatch.Dispatcher, func() error) {
+	return newDefaultDispatcherWithOptions(profile, buffered, loadProfileScopes, scopeUpgradeLogin, false)
+}
+
+func newDefaultDispatcherWithOptions(profile string, buffered, loadProfileScopes bool, scopeUpgradeLogin dispatch.ScopeUpgradeLogin, disablePWDProfiles bool) (dispatch.Dispatcher, func() error) {
 	adapterMap, codeRunner := defaultAdapters(profile)
 	name, nameErr := profilepkg.Parse(profile)
 	profileName := ""
@@ -690,6 +702,14 @@ func newDefaultDispatcherWithCloserAndScopeLoading(profile string, buffered, loa
 	authResolver := auth.NewDefaultCompositeResolver()
 	authResolver.Profile = scopeProfile
 	cfg := newDispatcherConfigForProfile(scopeProfile, profileName, profileDataDir, authResolver, nil)
+	if disablePWDProfiles {
+		cfg.ProfileLookup = func(name string) (*outprofile.Profile, bool) {
+			return profileHierarchyLookupForRoot("", name)
+		}
+		cfg.ProfileBindings = func() map[string]string {
+			return profileOverrideBindingsForRoot("")
+		}
+	}
 	if loadProfileScopes {
 		cfg.Policy.LoadScopes = func() ([]string, error) {
 			scopes, err := auth.GrantedScopes(auth.NewBestEffortOSKeyring(), scopeProfile)

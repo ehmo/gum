@@ -104,3 +104,83 @@ func TestSearchConsoleQueryEndpointsHaveBodyDoc(t *testing.T) {
 		}
 	}
 }
+
+// TestSearchConsoleGenerativeAIAndPlatformProperties verifies the December 2026
+// Search Console API additions: scope (overall|generativeAi), webMultimodal,
+// hour/brandedClassification dimensions, platform properties metadata, and valid
+// JSON Schema 2020-12 array-item enum placement.
+func TestSearchConsoleGenerativeAIAndPlatformProperties(t *testing.T) {
+	ops := BuildSearchConsoleOps()
+	byID := map[string]catalog.Op{}
+	for _, op := range ops {
+		byID[op.OpID] = op
+	}
+
+	queryOp := byID["searchconsole.searchanalytics.query"]
+	fields := map[string]catalog.RequestField{}
+	for _, f := range queryOp.RequestFields {
+		fields[f.Name] = f
+	}
+
+	scopeField, ok := fields["scope"]
+	if !ok {
+		t.Fatal("searchanalytics.query missing scope field")
+	}
+	if scopeField.Location != catalog.RequestFieldBody || scopeField.Type != "string" {
+		t.Errorf("scope field location=%q type=%q; want body/string", scopeField.Location, scopeField.Type)
+	}
+	for _, want := range []string{"overall", "generativeAi"} {
+		if !containsStr(scopeField.Enum, want) {
+			t.Errorf("scope enum %v missing %q", scopeField.Enum, want)
+		}
+	}
+
+	typeField := fields["type"]
+	if !containsStr(typeField.Enum, "webMultimodal") {
+		t.Errorf("type enum %v missing webMultimodal", typeField.Enum)
+	}
+
+	dimField := fields["dimensions"]
+	for _, want := range []string{"hour", "brandedClassification"} {
+		if !containsStr(dimField.Enum, want) {
+			t.Errorf("dimensions enum %v missing %q", dimField.Enum, want)
+		}
+	}
+
+	// JSON Schema 2020-12: array enum must live inside items, not top-level.
+	doc, err := catalog.RequestSchema(queryOp)
+	if err != nil {
+		t.Fatalf("RequestSchema(searchanalytics.query): %v", err)
+	}
+	props := doc["properties"].(map[string]any)
+	dimSchema := props["dimensions"].(map[string]any)
+	if _, bad := dimSchema["enum"]; bad {
+		t.Errorf("dimensions schema placed enum on array itself instead of items: %v", dimSchema)
+	}
+	items := dimSchema["items"].(map[string]any)
+	if _, ok := items["enum"]; !ok {
+		t.Errorf("dimensions.items missing enum: %v", items)
+	}
+
+	// Platform property documentation checks.
+	if !strings.Contains(byID["searchconsole.sites.list"].Summary, "platformProperty") {
+		t.Errorf("sites.list summary should mention platformProperty: %q", byID["searchconsole.sites.list"].Summary)
+	}
+	if !strings.Contains(byID["searchconsole.sites.get"].Summary, "platformProperty") {
+		t.Errorf("sites.get summary should mention platformProperty: %q", byID["searchconsole.sites.get"].Summary)
+	}
+	for _, id := range []string{"searchconsole.sites.add", "searchconsole.sites.delete"} {
+		if !strings.Contains(byID[id].Summary, "not supported") {
+			t.Errorf("%s summary should note platform properties are not supported: %q", id, byID[id].Summary)
+		}
+	}
+}
+
+func containsStr(ss []string, target string) bool {
+	for _, s := range ss {
+		if s == target {
+			return true
+		}
+	}
+	return false
+}

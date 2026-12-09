@@ -38,16 +38,17 @@ type HTTPFetcher struct {
 	AuthInject func(req *http.Request) error
 }
 
+var defaultLROHTTPClient = &http.Client{Timeout: 30 * time.Second}
+
+func (f *HTTPFetcher) httpClient() *http.Client {
+	if f.HTTPClient != nil {
+		return f.HTTPClient
+	}
+	return defaultLROHTTPClient
+}
+
 // Fetch implements Fetcher.
 func (f *HTTPFetcher) Fetch(ctx context.Context, operationName string) (*Status, error) {
-	if f.HTTPClient == nil {
-		// Not http.DefaultClient: it has no Timeout, so a stalled poll (TCP
-		// connect or a server that accepts but never responds) holds the
-		// goroutine until the OS TCP timeout even when the caller set no
-		// deadline. A 30s cap matches the typedrestsdk/googleads clients
-		// (review gum-vcvt).
-		f.HTTPClient = &http.Client{Timeout: 30 * time.Second}
-	}
 	// Attempt 1: routing-table hit.
 	if ep, _, ok := routing.Lookup(operationName); ok {
 		if ep.Transport == routing.TransportGRPC {
@@ -102,7 +103,7 @@ func (f *HTTPFetcher) tryREST(ctx context.Context, host, path string) (*Status, 
 			return nil, err
 		}
 	}
-	resp, err := f.HTTPClient.Do(req)
+	resp, err := f.httpClient().Do(req)
 	if err != nil {
 		return nil, err
 	}

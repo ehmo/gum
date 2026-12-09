@@ -98,10 +98,6 @@ func Logout(ctx context.Context, kb KeyringBackend, profile string, forgetClient
 			return res, err
 		}
 		res.GumOAuthVaultCleared = true
-	} else {
-		// Index absent: best-effort cleanup of any orphaned keys written before
-		// the index existed; do not claim the vault was cleared.
-		_ = gumOAuth.Revoke()
 	}
 
 	if forgetClient && registered {

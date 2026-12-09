@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 )
 
 // ResolutionSource identifies which resolution layer supplied the profile.
@@ -173,6 +174,9 @@ func userProfileDir() string {
 // envelope file that defines other names, the remaining `*.toml` files are read
 // in name order, because the envelope lets one file define many profiles.
 func lookupInDir(dir, name string) (*Profile, *File, bool, error) {
+	if name == "" || strings.ContainsAny(name, `/\`) || strings.Contains(name, "..") {
+		return nil, nil, false, nil
+	}
 	direct := filepath.Join(dir, name+".toml")
 	f, err := readProfileFile(direct)
 	if err != nil {

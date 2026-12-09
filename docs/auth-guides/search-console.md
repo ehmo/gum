@@ -18,6 +18,10 @@ gum login --service searchconsole
 gum read searchconsole.sites.list
 ```
 
-Use verified property identifiers such as `sc-domain:example.com` or a full URL
-property. Write operations such as sitemap submit/delete and site add/delete
-need the full `webmasters` scope.
+Use verified property identifiers returned by `searchconsole.sites.list`:
+domain properties (`sc-domain:example.com`), URL-prefix properties
+(`https://example.com/`), or platform properties (`sc-creator-profile:...` for
+YouTube, Instagram, TikTok, and X). Write operations such as sitemap
+submit/delete and website/domain site add/delete need the full `webmasters`
+scope (adding and deleting platform properties is not supported by the Search
+Console API).

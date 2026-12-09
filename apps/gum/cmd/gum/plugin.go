@@ -853,7 +853,7 @@ func newPluginRunCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			profile := resolveProfileFlag(cmd)
 			profileDir, _ := resolveProfileDir(profile)
-			out, err := DispatchPluginCommand(append([]string{"run"}, args...), defaultPluginsHost(profile, profileDir))
+			out, err := DispatchPluginCommandWithRegistry(append([]string{"run"}, args...), defaultPluginsHost(profile, profileDir), profileDir, nil)
 			if err != nil {
 				return err
 			}
@@ -862,6 +862,3 @@ func newPluginRunCmd() *cobra.Command {
 		},
 	}
 }
-
-// suppress "imported and not used" for fmt if only used in panic messages.
-var _ = fmt.Sprintf

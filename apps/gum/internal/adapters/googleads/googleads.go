@@ -109,10 +109,34 @@ func NewAdapter(devToken func() string) *Adapter {
 }
 
 // defaultHTTPClient backs the production path (a.HTTPClient nil). It carries a
-// per-request timeout so a stalled googleads.googleapis.com connection cannot
-// hang a goroutine indefinitely (http.DefaultClient has no Timeout). The
-// retry/backoff loop still honours ctx for the inter-attempt wait.
-var defaultHTTPClient = &http.Client{Timeout: 30 * time.Second}
+// per-request timeout and strips Google Ads credentials on cross-host redirects
+// or HTTPS-to-non-HTTPS downgrades so developer-token and login-customer-id can
+// never leak off googleads.googleapis.com.
+var defaultHTTPClient = &http.Client{
+	Timeout:       30 * time.Second,
+	CheckRedirect: stripAdsCredsOnRedirect,
+}
+
+func stripAdsCredsOnRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if len(via) == 0 {
+		return nil
+	}
+	origin := via[0].URL
+	sameHost := req.URL.Host == origin.Host
+	downgraded := strings.EqualFold(origin.Scheme, "https") && !strings.EqualFold(req.URL.Scheme, "https")
+	if sameHost && !downgraded {
+		return nil
+	}
+	req.Header.Del("developer-token")
+	req.Header.Del("login-customer-id")
+	if downgraded {
+		req.Header.Del("Authorization")
+	}
+	return nil
+}
 
 func (a *Adapter) httpClient() *http.Client {
 	if a.HTTPClient != nil {
@@ -242,7 +266,10 @@ func (a *Adapter) doWithRetry(ctx context.Context, method string, newReq func() 
 			return nil, 0, nil, fmt.Errorf("googleads adapter: read response: %w", rdErr)
 		}
 		if len(body) > limit {
-			return nil, 0, nil, fmt.Errorf("googleads adapter: response exceeds %d byte cap (narrow the query or reduce the requested fields)", limit)
+			return nil, 0, nil, dispatch.NewStructuredError(
+				dispatch.ErrCodeResponseTooLarge,
+				fmt.Sprintf("googleads adapter: response exceeds %d byte cap (narrow the query or reduce the requested fields)", limit),
+			).WithDetail("cap_bytes", limit).WithRetryable(false)
 		}
 		status, hdr, raw = resp.StatusCode, resp.Header, body
 		if !isRetryableStatus(status) || attempt == attempts {
@@ -268,7 +295,15 @@ func (a *Adapter) backoff(attempt int, retryAfter string) time.Duration {
 	if base <= 0 {
 		base = defaultBackoffBase
 	}
-	d := base << (attempt - 1)
+	d := base
+	if attempt > 1 {
+		shift := attempt - 1
+		if shift >= 30 || d > maxBackoff>>shift {
+			d = maxBackoff
+		} else {
+			d <<= shift
+		}
+	}
 	if ra := parseRetryAfter(retryAfter); ra > 0 {
 		if raD := time.Duration(ra) * time.Millisecond; raD > d {
 			d = raD

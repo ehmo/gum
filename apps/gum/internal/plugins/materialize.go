@@ -361,6 +361,8 @@ func unpackTarGz(artifactPath, installDir, executable string) error {
 			if err := writeEntry(installDir, hdr.Name, executable, tr); err != nil {
 				return err
 			}
+		case tar.TypeXGlobalHeader:
+			continue
 		default:
 			// Symlinks, hardlinks, and devices never land: a link is how
 			// an artifact reaches outside the install root or aliases the

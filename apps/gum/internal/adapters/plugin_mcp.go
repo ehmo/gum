@@ -1,6 +1,7 @@
 package adapters
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -144,7 +145,8 @@ func (p *PluginMCP) Execute(ctx context.Context, inv *dispatch.Invocation, rv *d
 	// already plain) or a JSON-serialised content array. CallTool's
 	// contract is "JSON-marshalable bytes" — we preserve them verbatim so
 	// the output pipeline can apply field-mask / expression-profile shaping.
-	if len(raw) > 0 && raw[0] != '{' && raw[0] != '[' {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) > 0 && trimmed[0] != '{' && trimmed[0] != '[' {
 		// Wrap non-JSON text bodies in a minimal envelope so downstream
 		// JSON-aware stages (cache, tee, gain) don't choke. Plugins that
 		// return free-form text get a stable JSON shape with one field.
@@ -152,8 +154,9 @@ func (p *PluginMCP) Execute(ctx context.Context, inv *dispatch.Invocation, rv *d
 		raw = wrapped
 	}
 	return &dispatch.Response{
-		Body:   raw,
-		Format: "json",
+		Body:     raw,
+		Format:   "json",
+		BytesOut: len(raw),
 	}, nil
 }
 

@@ -134,10 +134,14 @@ func TestEgressDialControlShapes(t *testing.T) {
 		{"link_local_metadata", "169.254.169.254:80", true},
 		{"unspecified", "0.0.0.0:80", true},
 		{"ula_v6", "[fd00::1]:443", true},
+		{"zoned_link_local_v6", "[fe80::1%en0]:443", true},
+		{"cgnat_metadata", "100.64.0.1:443", true},
+		{"multicast", "224.0.0.1:443", true},
+		{"reserved", "240.0.0.1:443", true},
 		{"public_with_port", "8.8.8.8:443", false},
 		{"bare_loopback_no_port", "127.0.0.1", true},
 		{"bare_public_no_port", "203.0.113.5", false},
-		{"not_an_ip", "example.com:443", false},
+		{"not_an_ip_fails_closed", "example.com:443", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

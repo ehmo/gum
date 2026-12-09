@@ -30,7 +30,10 @@ func (r *SandboxedRunner) prepareAllowedWriteRoot() (string, error) {
 		return "", fmt.Errorf("pluginenv: empty workdir")
 	}
 
-	workDir, _ := filepath.Abs(r.cfg.WorkDir)
+	workDir, err := filepath.Abs(r.cfg.WorkDir)
+	if err != nil {
+		return "", fmt.Errorf("pluginenv: resolve workdir: %w", err)
+	}
 	workDirResolved, err := filepath.EvalSymlinks(workDir)
 	if err != nil {
 		return "", fmt.Errorf("pluginenv: resolve workdir symlinks: %w", err)
@@ -52,7 +55,10 @@ func (r *SandboxedRunner) prepareAllowedWriteRoot() (string, error) {
 	if err := os.MkdirAll(allowedRoot, 0o755); err != nil {
 		return "", fmt.Errorf("pluginenv: create sandbox write root: %w", err)
 	}
-	allowedRootResolved, _ := filepath.EvalSymlinks(allowedRoot)
+	allowedRootResolved, err := filepath.EvalSymlinks(allowedRoot)
+	if err != nil {
+		return "", fmt.Errorf("pluginenv: resolve sandbox write root: %w", err)
+	}
 	if !isPathWithin(workDirResolved, allowedRootResolved) {
 		return "", fmt.Errorf("pluginenv: sandbox write root escapes workdir")
 	}
@@ -74,6 +80,9 @@ func darwinSandboxProfile(allowedWriteRoot string, network bool) string {
 }
 
 func isPathWithin(root, path string) bool {
-	rel, _ := filepath.Rel(root, path)
+	rel, err := filepath.Rel(root, path)
+	if err != nil || filepath.IsAbs(rel) {
+		return false
+	}
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }

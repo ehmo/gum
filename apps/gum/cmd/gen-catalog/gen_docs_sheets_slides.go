@@ -183,13 +183,11 @@ func makeWorkspaceOp(s workspaceOpSpec) catalog.Op {
 }
 
 // versionFromVariantID extracts the API version label embedded in the variant
-// id (e.g. "docs.v1.rest.documents.get" -> "v1", "sheets.v4.rest.…" -> "v4").
-// Every Workspace op carries a "<service>.<vN>." prefix, so a
-// single token lookup is sufficient and explicit (avoids drifting from the
-// httpPath component).
+// id (e.g. "docs.v1.rest.documents.get" -> "v1", "sheets.v4.rest.…" -> "v4",
+// "admin.directory_v1.rest.…" -> "v1").
 func versionFromVariantID(variantID string) string {
 	for i := 0; i+3 < len(variantID); i++ {
-		if variantID[i] == '.' && variantID[i+1] == 'v' &&
+		if (variantID[i] == '.' || variantID[i] == '_') && variantID[i+1] == 'v' &&
 			variantID[i+2] >= '0' && variantID[i+2] <= '9' {
 			j := i + 2
 			for j < len(variantID) && variantID[j] >= '0' && variantID[j] <= '9' {

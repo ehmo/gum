@@ -2,6 +2,7 @@ package profile
 
 import (
 	"embed"
+	"sort"
 	"strings"
 	"sync"
 )
@@ -63,11 +64,6 @@ func BuiltinNames() []string {
 	for n := range builtinByName {
 		names = append(names, n)
 	}
-	// small set; simple insertion-free sort
-	for i := 1; i < len(names); i++ {
-		for j := i; j > 0 && names[j-1] > names[j]; j-- {
-			names[j-1], names[j] = names[j], names[j-1]
-		}
-	}
+	sort.Strings(names)
 	return names
 }

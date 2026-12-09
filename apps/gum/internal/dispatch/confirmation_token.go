@@ -133,11 +133,12 @@ func VerifyConfirmationToken(token string, params ConfirmationParams) error {
 	if len(parts) != 6 || parts[0] != tokenVersion {
 		return tokenInvalidErr(tokenReasonMissing)
 	}
-	var issuedAt, expiry int64
-	if _, err := fmt.Sscanf(parts[1], "%d", &issuedAt); err != nil {
+	issuedAt, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil {
 		return tokenInvalidErr(tokenReasonMissing)
 	}
-	if _, err := fmt.Sscanf(parts[2], "%d", &expiry); err != nil {
+	expiry, err := strconv.ParseInt(parts[2], 10, 64)
+	if err != nil {
 		return tokenInvalidErr(tokenReasonMissing)
 	}
 	tokenPurpose, bindingHashHex, sigHex := parts[3], parts[4], parts[5]
@@ -353,27 +354,33 @@ func durableReplaySeen(profileDir, sigHex string, expiry time.Time) (bool, error
 	sweepExpiredReplayMarkers(dir)
 
 	path := filepath.Join(dir, sigHex)
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	tmp, err := os.CreateTemp(dir, ".replay-tmp-*")
 	if err != nil {
+		return false, fmt.Errorf("confirmation: create replay marker: %w", err)
+	}
+	tmpPath := tmp.Name()
+	defer func() { _ = os.Remove(tmpPath) }()
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return false, fmt.Errorf("confirmation: chmod replay marker: %w", err)
+	}
+	if _, err := tmp.WriteString(strconv.FormatInt(expiry.UnixNano(), 10)); err != nil {
+		_ = tmp.Close()
+		return false, fmt.Errorf("confirmation: write replay marker: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return false, fmt.Errorf("confirmation: sync replay marker: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return false, fmt.Errorf("confirmation: close replay marker: %w", err)
+	}
+	if err := os.Link(tmpPath, path); err != nil {
 		if os.IsExist(err) {
 			return true, nil
 		}
 		return false, fmt.Errorf("confirmation: create replay marker: %w", err)
 	}
-	ok := false
-	defer func() {
-		_ = f.Close()
-		if !ok {
-			_ = os.Remove(path)
-		}
-	}()
-	if _, err := f.WriteString(strconv.FormatInt(expiry.UnixNano(), 10)); err != nil {
-		return false, fmt.Errorf("confirmation: write replay marker: %w", err)
-	}
-	if err := f.Sync(); err != nil {
-		return false, fmt.Errorf("confirmation: sync replay marker: %w", err)
-	}
-	ok = true
 	return false, nil
 }
 
@@ -384,7 +391,7 @@ func sweepExpiredReplayMarkers(dir string) {
 	}
 	now := time.Now().UnixNano()
 	for _, entry := range entries {
-		if entry.IsDir() {
+		if entry.IsDir() || strings.HasPrefix(entry.Name(), ".replay-tmp-") {
 			continue
 		}
 		path := filepath.Join(dir, entry.Name())

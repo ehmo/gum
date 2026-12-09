@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -339,7 +340,7 @@ func scalarString(v any) string {
 	case bool:
 		return strconv.FormatBool(t)
 	case float64:
-		if t == float64(int64(t)) {
+		if !math.IsNaN(t) && !math.IsInf(t, 0) && t >= -9223372036854775808.0 && t < 9223372036854775808.0 && math.Trunc(t) == t {
 			return strconv.FormatInt(int64(t), 10)
 		}
 		return strconv.FormatFloat(t, 'g', -1, 64)
@@ -395,6 +396,13 @@ func renderTabular(w io.Writer, v any, markdown bool) error {
 	return nil
 }
 
+func sanitizeASCIICell(s string) string {
+	if !strings.ContainsAny(s, "\r\n\t") {
+		return s
+	}
+	return strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ", "\t", " ").Replace(s)
+}
+
 // writeASCIITable prints a left-aligned, space-padded table with a dashed
 // underline beneath the header.
 func writeASCIITable(w io.Writer, cols []string, rows [][]string) error {
@@ -402,10 +410,12 @@ func writeASCIITable(w io.Writer, cols []string, rows [][]string) error {
 	var b strings.Builder
 	writeRow := func(cells []string) {
 		for i, c := range cells {
-			cell := truncateCell(c)
+			cell := truncateCell(sanitizeASCIICell(c))
 			b.WriteString(cell)
 			if i < len(cells)-1 && i < len(widths) {
-				b.WriteString(strings.Repeat(" ", widths[i]-stringDisplayWidth(cell)+2))
+				if pad := widths[i] - stringDisplayWidth(cell) + 2; pad > 0 {
+					b.WriteString(strings.Repeat(" ", pad))
+				}
 			}
 		}
 		b.WriteByte('\n')
@@ -465,14 +475,14 @@ func writeMarkdownTable(w io.Writer, cols []string, rows [][]string) error {
 func columnWidths(cols []string, rows [][]string) []int {
 	widths := make([]int, len(cols))
 	for i, c := range cols {
-		widths[i] = stringDisplayWidth(c)
+		widths[i] = stringDisplayWidth(truncateCell(sanitizeASCIICell(c)))
 	}
 	for _, r := range rows {
 		for i, c := range r {
 			if i >= len(widths) {
 				continue
 			}
-			if n := stringDisplayWidth(truncateCell(c)); n > widths[i] {
+			if n := stringDisplayWidth(truncateCell(sanitizeASCIICell(c))); n > widths[i] {
 				widths[i] = n
 			}
 		}

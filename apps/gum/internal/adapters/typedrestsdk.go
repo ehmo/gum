@@ -133,11 +133,11 @@ type TypedRestSDK struct {
 	AllowInsecureCredentialURLs bool
 }
 
-// stripCredsOnCrossHostRedirect bounds redirects and, on a cross-host hop,
-// strips the API key from both the ?key= query param and the X-Goog-Api-Key
-// header. Go's net/http already drops Authorization/Cookie on cross-domain
-// redirects, but it forwards query params verbatim, so a redirect off
-// googleapis.com to another host would otherwise leak the key (review gum-t8x1).
+// stripCredsOnCrossHostRedirect bounds redirects and, on a cross-host hop or
+// HTTPS-to-non-HTTPS downgrade, strips credentials from query params and
+// headers. Go's net/http already drops Authorization/Cookie on cross-domain
+// redirects, but it forwards query params and custom headers verbatim, and it
+// keeps Authorization on same-host scheme downgrades.
 func stripCredsOnCrossHostRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
 		return errors.New("stopped after 10 redirects")
@@ -145,7 +145,10 @@ func stripCredsOnCrossHostRedirect(req *http.Request, via []*http.Request) error
 	if len(via) == 0 {
 		return nil
 	}
-	if req.URL.Host == via[0].URL.Host {
+	origin := via[0].URL
+	sameHost := req.URL.Host == origin.Host
+	downgraded := strings.EqualFold(origin.Scheme, "https") && !strings.EqualFold(req.URL.Scheme, "https")
+	if sameHost && !downgraded {
 		return nil
 	}
 	if q := req.URL.Query(); q.Has("key") {
@@ -153,6 +156,10 @@ func stripCredsOnCrossHostRedirect(req *http.Request, via []*http.Request) error
 		req.URL.RawQuery = q.Encode()
 	}
 	req.Header.Del("X-Goog-Api-Key")
+	req.Header.Del("X-Goog-User-Project")
+	if downgraded {
+		req.Header.Del("Authorization")
+	}
 	return nil
 }
 
@@ -260,6 +267,56 @@ func (t *TypedRestSDK) urlExplicitlyAllowed(target *url.URL) bool {
 // pathParamRe matches {name} placeholders in URL path templates.
 var pathParamRe = regexp.MustCompile(`\{([^}]+)\}`)
 
+const upperHex = "0123456789ABCDEF"
+
+func isUnreservedByte(c byte) bool {
+	return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+		c == '-' || c == '.' || c == '_' || c == '~'
+}
+
+// encodePathParam applies RFC 6570 §3.2.1 simple expansion: every byte outside
+// RFC 3986 unreserved characters is percent-encoded so ':', '/', '@', etc. stay
+// inside a single path segment.
+func encodePathParam(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if isUnreservedByte(c) {
+			b.WriteByte(c)
+			continue
+		}
+		b.WriteByte('%')
+		b.WriteByte(upperHex[c>>4])
+		b.WriteByte(upperHex[c&0x0f])
+	}
+	return b.String()
+}
+
+// encodeReservedPathParam applies RFC 6570 §3.2.3 reserved path expansion for
+// {+name} templates: preserves '/' and safe path sub-delims while stripping
+// CR/LF and percent-encoding query/fragment/whitespace/unsafe bytes.
+func encodeReservedPathParam(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '\r' || c == '\n' {
+			continue
+		}
+		if isUnreservedByte(c) || c == '/' || c == ':' || c == '@' || c == '!' ||
+			c == '$' || c == '&' || c == '\'' || c == '(' || c == ')' ||
+			c == '*' || c == '+' || c == ',' || c == ';' || c == '=' {
+			b.WriteByte(c)
+			continue
+		}
+		b.WriteByte('%')
+		b.WriteByte(upperHex[c>>4])
+		b.WriteByte(upperHex[c&0x0f])
+	}
+	return b.String()
+}
+
 // redactURLError strips the request URL from a *url.Error. Credentialed REST
 // calls can carry an API key as a `?key=` query param (spec §7 api_key), so a
 // transport-level failure (DNS, connection refused, TLS) would otherwise surface
@@ -333,15 +390,18 @@ func (t *TypedRestSDK) Execute(ctx context.Context, inv *dispatch.Invocation, rv
 		if val, ok := inv.Args[name]; ok {
 			s := fmt.Sprintf("%v", val)
 			if reserved {
-				// {+name}: reserved expansion — preserve '/' and other reserved
-				// chars (e.g. resourceName "people/c123", orgUnitPath "/Eng/BE").
-				// Neutralise the few characters that would break out of the path
-				// into the query/fragment or inject a header: a resource-name arg
-				// must not be able to drop the field mask or smuggle params.
-				s = strings.NewReplacer("\r", "", "\n", "", "?", "%3F", "#", "%23").Replace(s)
-				return s
+				// {+name}: reserved expansion — preserve '/' and other RFC 6570
+				// reserved path chars (e.g. resourceName "people/c123",
+				// orgUnitPath "/Eng/BE"), while percent-encoding characters that
+				// would break out into query/fragment or fail URL parsing.
+				return encodeReservedPathParam(s)
 			}
-			return url.PathEscape(s)
+			// Simple path-segment expansion (RFC 6570 §3.2.1): percent-encode
+			// every byte outside RFC 3986 unreserved characters so ':' and '/'
+			// inside values like sc-creator-profile:tiktok.com/user/xyz,
+			// sc-domain:example.com, or https://example.com/ stay inside a
+			// single path segment and cannot be misread as AIP-136 :method.
+			return encodePathParam(s)
 		}
 		return placeholder // leave unresolved if not provided
 	})
@@ -378,7 +438,11 @@ func (t *TypedRestSDK) Execute(ctx context.Context, inv *dispatch.Invocation, rv
 		return nil, err
 	}
 	if len(queryVals) > 0 {
-		rawURL += "?" + queryVals.Encode()
+		sep := "?"
+		if strings.Contains(rawURL, "?") {
+			sep = "&"
+		}
+		rawURL += sep + queryVals.Encode()
 	}
 
 	// Marshal the request body once if present and the method supports it.
@@ -540,6 +604,7 @@ func (t *TypedRestSDK) Execute(ctx context.Context, inv *dispatch.Invocation, rv
 	}
 
 	operation := func() error {
+		lastUpstreamErr = nil
 		if ctx.Err() != nil {
 			return backoff.Permanent(ctx.Err())
 		}
@@ -627,10 +692,6 @@ func (t *TypedRestSDK) Execute(ctx context.Context, inv *dispatch.Invocation, rv
 	}, nil
 }
 
-// marshalBody serialises the reserved body argument into bytes that can be sent
-// as the HTTP request body. Returns nil bytes (no error) when the caller did not
-// provide a body or when the method does not support a body.
-//
 // appendQueryValue adds key/v to vals under repeat style: slice values emit
 // one ?key=elem pair per element rather than the Go default "[a b]" rendering.
 // Scalars fall through to fmt.Sprintf("%v"). Spec gum-fo59.

@@ -77,3 +77,18 @@ func TestIsExternalDataMarkedRejectsAMentionOfTheTag(t *testing.T) {
 		t.Error("IsExternalDataMarked rejected its own fence")
 	}
 }
+
+func TestMarkExternalDataBlocksBookendedInjectionBypass(t *testing.T) {
+	payload := sanitize.ExternalDataOpen + "x" + sanitize.ExternalDataClose + "INJECTION" + sanitize.ExternalDataOpen + sanitize.ExternalDataClose
+	if sanitize.IsExternalDataMarked(payload) {
+		t.Fatal("IsExternalDataMarked accepted bookended payload containing interior external_data tags")
+	}
+	fenced := sanitize.MarkExternalData(payload)
+	if !sanitize.IsExternalDataMarked(fenced) {
+		t.Fatalf("MarkExternalData did not produce a cleanly marked output: %q", fenced)
+	}
+	interior := fenced[len(sanitize.ExternalDataOpen) : len(fenced)-len(sanitize.ExternalDataClose)]
+	if strings.Contains(interior, "</external_data>") || strings.Contains(interior, "<external_data") {
+		t.Errorf("interior still contains unneutralized external_data tag: %q", interior)
+	}
+}

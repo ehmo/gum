@@ -579,12 +579,14 @@ func dispatchOne(ctx context.Context, disp dispatch.Dispatcher, batchID string, 
 		return errorItem(idx, el.OpID, err)
 	}
 	inv := &dispatch.Invocation{
-		OpID:             el.OpID,
-		Args:             el.Args,
-		AllowWrite:       allowWrite,
-		AllowDestructive: allowDestructive,
-		BatchID:          batchID,
-		BatchIndex:       idx,
+		OpID:               el.OpID,
+		RequestedVariantID: el.VariantID,
+		Args:               el.Args,
+		Caller:             dispatch.CallerRisor,
+		AllowWrite:         allowWrite,
+		AllowDestructive:   allowDestructive,
+		BatchID:            batchID,
+		BatchIndex:         idx,
 	}
 	shaped, err := disp.Dispatch(ctx, inv)
 	if err != nil {

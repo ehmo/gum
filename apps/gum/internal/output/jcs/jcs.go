@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf16"
+	"unicode/utf8"
 )
 
 // ErrJCSUnsupportedType is returned when the input contains a type that
@@ -292,50 +293,38 @@ func es6FromShortest(shortest string) string {
 	return digits[:1] + "." + digits[1:] + "e" + sign + strconv.Itoa(e)
 }
 
-// shortEscapes are the five control characters RFC 8785 §3.2.2.2 requires to be
-// written as a two-character escape. Every other code point below U+0020 takes
-// the \uXXXX form. The set is closed: U+000B has no short escape in JSON and so
-// is written \u000b, even though ECMAScript source accepts \v.
-//
-// emitString used to write \u0008 \u0009 \u000a \u000c \u000d for these five,
-// and its doc comment asserted that RFC 8785 demanded it. The rule reads the
-// other way, and three of the six upstream vectors caught it (bead gum-gq9q).
-var shortEscapes = map[rune]string{
-	'\b': `\b`, // U+0008
-	'\t': `\t`, // U+0009
-	'\n': `\n`, // U+000A
-	'\f': `\f`, // U+000C
-	'\r': `\r`, // U+000D
-}
-
 // emitString writes a JCS-canonical JSON string to buf.
 //
 // RFC 8785 §3.2.2.2: a code point in U+0000–U+001F takes \uXXXX with lowercase
-// hex unless it is one of the five in shortEscapes, which take \b, \t, \n, \f or
-// \r. U+0022 and U+005C take \" and \\. Everything else is written as-is in
+// hex unless it is one of the five control escapes (\b, \t, \n, \f, \r).
+// U+0022 and U+005C take \" and \\. Everything else is written as-is in
 // UTF-8, including code points encoding/json would escape for HTML safety.
 func emitString(buf *bytes.Buffer, s string) {
 	buf.WriteByte('"')
 	for _, r := range s {
-		if esc, ok := shortEscapes[r]; ok {
-			buf.WriteString(esc)
-
-			continue
-		}
-
-		switch {
-		case r == '"':
+		switch r {
+		case '\b':
+			buf.WriteString(`\b`)
+		case '\t':
+			buf.WriteString(`\t`)
+		case '\n':
+			buf.WriteString(`\n`)
+		case '\f':
+			buf.WriteString(`\f`)
+		case '\r':
+			buf.WriteString(`\r`)
+		case '"':
 			buf.WriteString(`\"`)
-		case r == '\\':
+		case '\\':
 			buf.WriteString(`\\`)
-		case r < 0x20:
-			buf.WriteString(`\u`)
-			buf.WriteByte('0')
-			buf.WriteByte('0')
-			buf.WriteByte(hexDigit(byte(r >> 4)))
-			buf.WriteByte(hexDigit(byte(r & 0x0f)))
 		default:
-			buf.WriteRune(r)
+			if r < 0x20 {
+				buf.WriteString(`\u00`)
+				buf.WriteByte(hexDigit(byte(r >> 4)))
+				buf.WriteByte(hexDigit(byte(r & 0x0f)))
+			} else {
+				buf.WriteRune(r)
+			}
 		}
 	}
 	buf.WriteByte('"')
@@ -356,14 +345,44 @@ func sortKeysUTF16(keys []string) {
 	})
 }
 
-// utf16Less returns true if a sorts before b in UTF-16 code unit order.
+// utf16Less returns true if a sorts before b in UTF-16 code unit order without
+// allocating intermediate []rune or []uint16 slices.
 func utf16Less(a, b string) bool {
-	ua := utf16.Encode([]rune(a))
-	ub := utf16.Encode([]rune(b))
-	for i := 0; i < len(ua) && i < len(ub); i++ {
-		if ua[i] != ub[i] {
-			return ua[i] < ub[i]
+	var ia, ib int
+	var a2, b2 uint16
+	var hasA2, hasB2 bool
+	for {
+		var ua, ub uint16
+		var okA, okB bool
+		if hasA2 {
+			ua, hasA2, okA = a2, false, true
+		} else if ia < len(a) {
+			r, sz := utf8.DecodeRuneInString(a[ia:])
+			ia += sz
+			if r >= 0x10000 {
+				r1, r2 := utf16.EncodeRune(r)
+				ua, a2, hasA2, okA = uint16(r1), uint16(r2), true, true
+			} else {
+				ua, okA = uint16(r), true
+			}
+		}
+		if hasB2 {
+			ub, hasB2, okB = b2, false, true
+		} else if ib < len(b) {
+			r, sz := utf8.DecodeRuneInString(b[ib:])
+			ib += sz
+			if r >= 0x10000 {
+				r1, r2 := utf16.EncodeRune(r)
+				ub, b2, hasB2, okB = uint16(r1), uint16(r2), true, true
+			} else {
+				ub, okB = uint16(r), true
+			}
+		}
+		if !okA || !okB {
+			return !okA && okB
+		}
+		if ua != ub {
+			return ua < ub
 		}
 	}
-	return len(ua) < len(ub)
 }

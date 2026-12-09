@@ -5,6 +5,96 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.0] - 2026-12-09
+
+### Added
+
+- Search Console generative AI performance data support on
+  `searchconsole.searchanalytics.query`: new `scope` parameter (`overall` or
+  `generativeAi`), `webMultimodal` search type, and `hour` and
+  `brandedClassification` dimensions, matching the December 2026 Search Console
+  API update.
+- Search Console platform properties support (`sc-creator-profile:...` for
+  YouTube, Instagram, TikTok, and X) across `searchconsole.sites.list`,
+  `searchconsole.sites.get`, and `searchconsole.searchanalytics.query`,
+  including `platformProperty` (`platform`, `handle`) documentation and
+  end-to-end wire encoding tests.
+- `SQLiteWALCache.DeleteWhere` and `ForEachPayload` so `gum cache clear` and
+  `gum cache stats` work against migrated `http-wal.db` stores.
+
+### Changed
+
+- `TypedRestSDK` path-parameter expansion uses RFC 6570 simple percent-encoding
+  (escaping `:` and `/` in values such as `sc-creator-profile:...`,
+  `sc-domain:...`, and `https://...`) and preserves `?`/`&` query separators.
+- `CompositeResolver` caches BYO OAuth resolvers per `(profile, client)` with
+  mutex-guarded access tokens, and `ServiceAccountResolver` caches minted tokens
+  per scope set, avoiding repeated OS keychain reads and OAuth refreshes across
+  dispatches.
+- `BBoltCache` scans (`EvictExpired`, `evictIfOverSize`) and `ClearHTTP` decode
+  metadata-only structs instead of base64-decoding every cached payload on each
+  write; `BM25.Search` precomputes query IDF outside the document loop;
+  `jcs.utf16Less` compares UTF-16 code units without intermediate slice
+  allocations; `Server.findOp` uses an O(1) lookup map; `sanitize.Sanitize`,
+  `skills.DefaultRegistry`, and `mcp.loadHelpManifest` memoize static data.
+- `gum code` wires lazy profile scope loading so scripts invoking scoped Google
+  APIs work without blocking local-only scripts on keychain access.
+
+### Security
+
+- Upgraded `go.opentelemetry.io/otel`, `go.opentelemetry.io/otel/trace`, and
+  `go.opentelemetry.io/otel/metric` to `v1.47.0` (clearing `GO-2026-6974` and
+  `GO-2026-6975`), and `github.com/gorilla/websocket` to
+  `v1.5.4-0.20240701034025-d67f41855da4` (clearing `GO-2026-6278`).
+
+### Fixed
+
+- Request JSON Schema generation (`catalog.RequestSchema`) places `enum` inside
+  `items` for array-typed fields (fixing unsatisfiable top-level `enum` on
+  `searchconsole.searchanalytics.query` `dimensions`) and adds `items.type` to
+  `sheets.spreadsheets.get` `ranges`.
+- `sanitize.IsExternalDataMarked` rejects attacker payloads bookended with
+  matching `<external_data>` tags that contain interior fence tags.
+- `TypedRestSDK` and `googleads` strip credentials on HTTPS-to-HTTP downgrades
+  and cross-host redirects (`developer-token`, `login-customer-id`,
+  `X-Goog-User-Project`, `Authorization`), and `TypedRestSDK` no longer masks a
+  terminal `RESPONSE_TOO_LARGE` or transport error behind a prior retryable 5xx.
+- `googleads` returns structured `RESPONSE_TOO_LARGE` on response cap breach
+  and guards exponential backoff against bit-shift overflow.
+- `risor` `gum_http_get` enforces a 10-redirect cap, re-validates redirect
+  schemes, and fails closed in `egressDialControl` on zoned IPv6, CGNAT
+  (`100.64.0.0/10`), multicast, reserved ranges, and unparseable addresses.
+- `gum plugin run` routes through the registry supervisor so quarantined
+  plugins cannot execute; `plugins.Plugin` synchronizes `Stop` and `CallTool`;
+  `VerifyExecutableBinding` re-checks shell interpreters after `EvalSymlinks`;
+  `unpackTarGz` skips `tar.TypeXGlobalHeader`; `setPluginActive` and
+  `setPluginQuarantinedCANARYFailed` keep `needs_configuration` and
+  `next_retry_at` consistent; `pluginenv` write-root checks propagate
+  `EvalSymlinks`/`Rel` errors instead of failing open.
+- `mcp` scope elicitation no longer mistakes a `gum.roots` handshake response
+  for a refusal; rootless MCP sessions no longer walk `$PWD/.gum/profiles`
+  through the dispatch kernel; profile overrides using `inherits` resolve
+  against built-ins in one pass; `gum.audit_recent_writes` prompt omits the
+  rejected `timeframe` parameter on `gum.gain`; `skills_get` and `gum search`
+  truncate on UTF-8 rune boundaries.
+- `auditlog.Writer` guards async `Append`/`Close` against send-on-closed-channel
+  panics, honors `WithDrainTimeout(0)`, reads >1 KiB first lines, and orders
+  rotated collision suffixes numerically.
+- `dispatch` confirmation replay markers write atomically via temp file +
+  `os.Link` and parse timestamps strictly with `strconv.ParseInt`;
+  `gum_parallel` forwards `variant_id` and `CallerRisor`; `httputil.limitedBody`
+  accepts exact-cap responses and wraps `ErrResponseTooLarge`.
+- `output/profile` deterministically applies `<field>_truncated: true`,
+  handles escaped backslashes in inline tables, and blocks path traversal in
+  profile names; `toon.RecordArrayKey` recognizes `"rows"`; `render` sanitizes
+  control characters in ASCII tables and bounds `float64` integer formatting.
+- `gum gain` honors `gain.enabled=false`/`GUM_GAIN_DISABLED` and emits
+  schema-compliant `history:since:<ts>` windows; `gum cache stats` probes
+  `audit.broken`; `gum` shell completion excludes the `profiles` config
+  directory; `gum call` shaping notices suggest `--output raw`; `confirmAuthorize`
+  treats stdin EOF as decline; `install.sh` falls back to `curl` when `gh`
+  fails and enforces `GUM_FORCE=1` on `charmbracelet/gum` PATH conflicts.
+
 ## [2.3.3] - 2026-11-12
 
 Includes the Keychain error fix, task guides, content search, and dependency

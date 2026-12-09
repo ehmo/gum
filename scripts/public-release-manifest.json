@@ -115,7 +115,8 @@
     "docs/keyword-planner.md",
     "docs/search-console.md",
     "docs/release-notes-v2.3.2.md",
-    "docs/release-notes-v2.3.3.md"
+    "docs/release-notes-v2.3.3.md",
+    "docs/release-notes-v2.4.0.md"
   ],
   "forbidden_public_paths": [
     ".beads",

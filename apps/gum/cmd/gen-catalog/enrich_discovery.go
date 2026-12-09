@@ -286,8 +286,8 @@ func asString(v any) string { s, _ := v.(string); return s }
 // clip trims a description to a single short line for the catalog.
 func clip(s string) string {
 	s = strings.TrimSpace(strings.ReplaceAll(s, "\n", " "))
-	if len(s) > 120 {
-		s = s[:119] + "…"
+	if runes := []rune(s); len(runes) > 120 {
+		s = string(runes[:119]) + "…"
 	}
 	return s
 }

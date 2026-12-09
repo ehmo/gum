@@ -17,14 +17,17 @@
 package auditlog
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -113,6 +116,7 @@ type Writer struct {
 	stopCh       chan struct{}
 	drainTimeout time.Duration
 	workerWG     sync.WaitGroup
+	closeMu      sync.RWMutex
 	closed       atomic.Bool
 	drainedCount atomic.Uint64
 	droppedCount atomic.Uint64
@@ -241,6 +245,7 @@ func New(profileDir string, opts ...Option) (*Writer, error) {
 		retentionDays:   DefaultRetentionDays,
 		hardCeiling:     HardCeilingBytes,
 		hardCeilingWait: hardCeilingLockTimeout,
+		drainTimeout:    DefaultDrainTimeout,
 		now:             time.Now,
 	}
 	for _, o := range opts {
@@ -249,9 +254,6 @@ func New(profileDir string, opts ...Option) (*Writer, error) {
 	w.recoverMidRotation()
 	w.initCreationTime()
 	if w.ch != nil {
-		if w.drainTimeout == 0 {
-			w.drainTimeout = DefaultDrainTimeout
-		}
 		w.workerWG.Add(1)
 		go w.workerLoop()
 	}
@@ -301,10 +303,13 @@ func (w *Writer) Close() error {
 	if w.ch == nil {
 		return nil
 	}
+	w.closeMu.Lock()
 	if !w.closed.CompareAndSwap(false, true) {
+		w.closeMu.Unlock()
 		return nil
 	}
 	close(w.ch)
+	w.closeMu.Unlock()
 
 	done := make(chan struct{})
 	go func() {
@@ -396,19 +401,15 @@ func readFirstTimestamp(path string) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	defer func() { _ = f.Close() }()
-	buf := make([]byte, 1024)
-	n, _ := f.Read(buf)
-	if n == 0 {
+	line, _ := bufio.NewReader(io.LimitReader(f, 64<<10)).ReadBytes('\n')
+	line = bytes.TrimSpace(line)
+	if len(line) == 0 {
 		return time.Time{}, false
-	}
-	nl := bytes.IndexByte(buf[:n], '\n')
-	if nl < 0 {
-		nl = n
 	}
 	var parsed struct {
 		TS string `json:"ts"`
 	}
-	if err := json.Unmarshal(buf[:nl], &parsed); err != nil {
+	if err := json.Unmarshal(line, &parsed); err != nil {
 		return time.Time{}, false
 	}
 	ts, err := time.Parse(time.RFC3339Nano, parsed.TS)
@@ -443,6 +444,8 @@ func (w *Writer) Append(entry map[string]any) {
 		w.syncAppend(entry)
 		return
 	}
+	w.closeMu.RLock()
+	defer w.closeMu.RUnlock()
 	if w.closed.Load() {
 		w.droppedCount.Add(1)
 		return
@@ -655,7 +658,9 @@ func (w *Writer) enforceMaxFilesLocked() error {
 	if len(archives) <= w.maxFiles {
 		return nil
 	}
-	sort.Strings(archives)
+	sort.Slice(archives, func(i, j int) bool {
+		return archiveOrderLess(filepath.Base(archives[i]), filepath.Base(archives[j]))
+	})
 	excess := len(archives) - w.maxFiles
 	for i := 0; i < excess; i++ {
 		if err := os.Remove(archives[i]); err != nil {
@@ -663,6 +668,28 @@ func (w *Writer) enforceMaxFilesLocked() error {
 		}
 	}
 	return nil
+}
+
+// archiveOrderLess orders rotated archive names chronologically: by timestamp
+// stem first, then by numeric collision suffix (audit.<ts>.jsonl before
+// audit.<ts>.1.jsonl before audit.<ts>.2.jsonl before audit.<ts>.10.jsonl).
+func archiveOrderLess(a, b string) bool {
+	stemA, seqA := splitArchiveName(a)
+	stemB, seqB := splitArchiveName(b)
+	if stemA != stemB {
+		return stemA < stemB
+	}
+	return seqA < seqB
+}
+
+func splitArchiveName(name string) (string, int) {
+	core := strings.TrimSuffix(strings.TrimPrefix(name, "audit."), ".jsonl")
+	if dot := strings.LastIndexByte(core, '.'); dot > 0 {
+		if n, err := strconv.Atoi(core[dot+1:]); err == nil {
+			return core[:dot], n
+		}
+	}
+	return core, 0
 }
 
 // handleFailure writes the audit.broken sentinel and emits the §11
