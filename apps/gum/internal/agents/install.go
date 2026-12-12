@@ -37,10 +37,14 @@ type Options struct {
 	Features []string
 	Toolset  string
 	MCPArgs  []string
-	Force    bool
-	DryRun   bool
-	HomeDir  string
-	WorkDir  string
+	// GumBinary is the command written into MCP configs. Empty means the bare
+	// name "gum", which can resolve to a different program (Charmbracelet's gum)
+	// on PATH, so callers should pass an absolute path.
+	GumBinary string
+	Force     bool
+	DryRun    bool
+	HomeDir   string
+	WorkDir   string
 }
 
 type Plan struct {
@@ -194,7 +198,7 @@ func planWrites(opts Options) ([]fileWrite, error) {
 			}
 		}
 		if hasFeature(opts.Features, FeatureMCP) {
-			writes = append(writes, mcpWriteFor(target, opts.Scope, home, work, opts.Toolset, opts.MCPArgs))
+			writes = append(writes, mcpWriteFor(target, opts.Scope, home, work, opts.Toolset, mcpCommand(opts.GumBinary), opts.MCPArgs))
 		}
 	}
 	return writes, nil
@@ -254,7 +258,15 @@ func skillRootFor(target, scope, home, work string) string {
 	return filepath.Join(home, ".agents", "skills")
 }
 
-func mcpWriteFor(target, scope, home, work, toolset string, extraArgs []string) fileWrite {
+// mcpCommand returns the executable written into MCP configs.
+func mcpCommand(bin string) string {
+	if strings.TrimSpace(bin) == "" {
+		return "gum"
+	}
+	return bin
+}
+
+func mcpWriteFor(target, scope, home, work, toolset, command string, extraArgs []string) fileWrite {
 	switch target {
 	case TargetCodex:
 		path := filepath.Join(home, ".codex", "config.toml")
@@ -265,44 +277,51 @@ func mcpWriteFor(target, scope, home, work, toolset string, extraArgs []string) 
 			target: target,
 			kind:   FeatureMCP,
 			path:   path,
-			merge:  func(existing []byte) ([]byte, error) { return mergeCodexTOML(existing, toolset, extraArgs) },
+			merge:  func(existing []byte) ([]byte, error) { return mergeCodexTOML(existing, toolset, command, extraArgs) },
 		}
 	case TargetClaude:
-		path := filepath.Join(home, ".claude", "mcp.json")
+		// Claude Code reads user-scope MCP servers from ~/.claude.json (the
+		// top-level mcpServers key) and project-scope servers from .mcp.json.
+		// It does not read ~/.claude/mcp.json.
+		path := filepath.Join(home, ".claude.json")
 		if scope == ScopeProject {
 			path = filepath.Join(work, ".mcp.json")
 		}
-		return jsonMCPWrite(target, path, toolset, extraArgs)
+		return jsonMCPWrite(target, path, toolset, command, extraArgs)
 	case TargetCursor:
 		path := filepath.Join(home, ".cursor", "mcp.json")
 		if scope == ScopeProject {
 			path = filepath.Join(work, ".cursor", "mcp.json")
 		}
-		return jsonMCPWrite(target, path, toolset, extraArgs)
+		return jsonMCPWrite(target, path, toolset, command, extraArgs)
 	case TargetGemini:
 		path := filepath.Join(home, ".gemini", "settings.json")
 		if scope == ScopeProject {
 			path = filepath.Join(work, ".gemini", "settings.json")
 		}
-		return jsonMCPWrite(target, path, toolset, extraArgs)
+		return jsonMCPWrite(target, path, toolset, command, extraArgs)
 	default:
 		return fileWrite{target: target, kind: FeatureMCP}
 	}
 }
 
-func jsonMCPWrite(target, path, toolset string, extraArgs []string) fileWrite {
+func jsonMCPWrite(target, path, toolset, command string, extraArgs []string) fileWrite {
 	return fileWrite{
 		target: target,
 		kind:   FeatureMCP,
 		path:   path,
-		merge:  func(existing []byte) ([]byte, error) { return mergeMCPJSON(existing, toolset, extraArgs) },
+		merge:  func(existing []byte) ([]byte, error) { return mergeMCPJSON(existing, toolset, command, extraArgs) },
 	}
 }
 
-func mergeMCPJSON(existing []byte, toolset string, extraArgs []string) ([]byte, error) {
+func mergeMCPJSON(existing []byte, toolset, command string, extraArgs []string) ([]byte, error) {
 	root := map[string]any{}
 	if len(strings.TrimSpace(string(existing))) > 0 {
-		if err := json.Unmarshal(existing, &root); err != nil {
+		// UseNumber keeps large integers in shared files such as
+		// ~/.claude.json exact instead of rounding them through float64.
+		dec := json.NewDecoder(strings.NewReader(string(existing)))
+		dec.UseNumber()
+		if err := dec.Decode(&root); err != nil {
 			return nil, fmt.Errorf("parse existing MCP JSON: %w", err)
 		}
 	}
@@ -312,7 +331,7 @@ func mergeMCPJSON(existing []byte, toolset string, extraArgs []string) ([]byte, 
 		root["mcpServers"] = servers
 	}
 	servers["gum"] = map[string]any{
-		"command": "gum",
+		"command": command,
 		"args":    mcpArgs(toolset, extraArgs),
 	}
 	data, err := json.MarshalIndent(root, "", "  ")
@@ -322,13 +341,13 @@ func mergeMCPJSON(existing []byte, toolset string, extraArgs []string) ([]byte, 
 	return append(data, '\n'), nil
 }
 
-func mergeCodexTOML(existing []byte, toolset string, extraArgs []string) ([]byte, error) {
+func mergeCodexTOML(existing []byte, toolset, command string, extraArgs []string) ([]byte, error) {
 	text := string(existing)
 	begin := "# BEGIN gum managed mcp server"
 	end := "# END gum managed mcp server"
 	block := begin + "\n" +
 		"[mcp_servers.gum]\n" +
-		"command = \"gum\"\n" +
+		"command = " + quoteTOMLStrings([]string{command}) + "\n" +
 		"args = [" + quoteTOMLStrings(mcpArgs(toolset, extraArgs)) + "]\n" +
 		end + "\n"
 	start := strings.Index(text, begin)

@@ -249,10 +249,10 @@ func TestRunDoctorChecks(t *testing.T) {
 	if rep.Profile != "doctortest" {
 		t.Errorf("Profile = %q, want doctortest", rep.Profile)
 	}
-	if len(rep.Checks) != 5 {
-		t.Fatalf("len(Checks) = %d, want 5", len(rep.Checks))
+	if len(rep.Checks) != 6 {
+		t.Fatalf("len(Checks) = %d, want 6", len(rep.Checks))
 	}
-	wantNames := []string{"auth", "audit", "cache", "plugin", "config"}
+	wantNames := []string{"auth", "audit", "cache", "plugin", "config", "mcp"}
 	for i, want := range wantNames {
 		if rep.Checks[i].Name != want {
 			t.Errorf("Checks[%d].Name = %q, want %q", i, rep.Checks[i].Name, want)
@@ -379,8 +379,8 @@ func TestDoctorCmd_JSONFormat(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
 		t.Fatalf("doctor JSON output not valid: %v\nout:\n%s", err, out.String())
 	}
-	if len(rep.Checks) != 5 {
-		t.Errorf("JSON envelope has %d checks, want 5", len(rep.Checks))
+	if len(rep.Checks) != 6 {
+		t.Errorf("JSON envelope has %d checks, want 6", len(rep.Checks))
 	}
 }
 

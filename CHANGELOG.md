@@ -5,6 +5,27 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `gum setup --target claude` (user scope) wrote MCP config to
+  `~/.claude/mcp.json`, which Claude Code never reads. It now merges into
+  `~/.claude.json`, keeping every other key (large integers included) intact.
+- MCP configs written by `gum setup` and `gum agents install` use the absolute
+  path to gum instead of the bare name `gum`, which collides with
+  Charmbracelet's `gum` on many machines.
+- `gum auth use-oauth-client --secret-stdin` no longer sits silently on an
+  interactive terminal; it prints what to paste and reads one line.
+
+### Changed
+
+- `gum setup` prints only the next steps that are still missing: it skips the
+  OAuth client and login steps when credentials already exist, and adds
+  `claude mcp list` as the check for Claude targets.
+- `gum doctor` gains an informational `mcp` check that reports which clients
+  have a gum server registered and flags the stale `~/.claude/mcp.json`.
+
 ## [2.4.0] - 2026-12-09
 
 ### Added

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -125,7 +126,18 @@ func readClientSecret(cmd *cobra.Command, fromStdin bool, fromFile string) (stri
 	if !fromStdin {
 		return "", false, nil
 	}
-	b, err := io.ReadAll(io.LimitReader(cmd.InOrStdin(), 1<<20))
+	in := cmd.InOrStdin()
+	if isReaderTerminal(in) {
+		// Interactive terminal with nothing piped in: reading to EOF would sit
+		// silently until Ctrl-D. Say what is expected and take a single line.
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "Paste the OAuth client secret and press Enter. The input is visible; to avoid that, pipe the secret in or use --secret-file (see --help).")
+		line, err := bufio.NewReader(in).ReadString('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			return "", true, fmt.Errorf("gum auth use-oauth-client: read stdin: %w", err)
+		}
+		return strings.TrimSpace(line), true, nil
+	}
+	b, err := io.ReadAll(io.LimitReader(in, 1<<20))
 	if err != nil {
 		return "", true, fmt.Errorf("gum auth use-oauth-client: read stdin: %w", err)
 	}

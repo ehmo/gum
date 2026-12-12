@@ -35,6 +35,7 @@ func newDoctorCmd() *cobra.Command {
   - cache:   confirms the per-profile cache dir exists and is writable
   - plugin:  lists installed plugins (a fast read-only walk of the plugin root)
   - config:  loads and validates the active profile's config.toml
+  - mcp:     reports which MCP clients have a gum server registered (informational)
 
 Exits non-zero if any subsystem is broken. Use --format=json for machine output.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -104,6 +105,7 @@ func runDoctorChecks(cmd *cobra.Command, profile string) doctorReport {
 		doctorCache(profile),
 		doctorPlugin(),
 		doctorConfig(profile),
+		doctorMCP(),
 	)
 	rep.OK = true
 	for _, c := range rep.Checks {

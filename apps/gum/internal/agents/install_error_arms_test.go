@@ -110,14 +110,11 @@ func TestInstallRefusesSymlinkedPaths(t *testing.T) {
 	t.Run("target_is_a_symlink", func(t *testing.T) {
 		home := t.TempDir()
 		work := t.TempDir()
-		if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o755); err != nil {
-			t.Fatalf("mkdir: %v", err)
-		}
 		decoy := filepath.Join(t.TempDir(), "decoy.json")
 		if err := os.WriteFile(decoy, []byte("{}"), 0o600); err != nil {
 			t.Fatalf("write decoy: %v", err)
 		}
-		if err := os.Symlink(decoy, filepath.Join(home, ".claude", "mcp.json")); err != nil {
+		if err := os.Symlink(decoy, filepath.Join(home, ".claude.json")); err != nil {
 			t.Fatalf("symlink: %v", err)
 		}
 
@@ -173,7 +170,7 @@ func TestInstallRefusesSymlinkedPaths(t *testing.T) {
 func TestMergeCodexTOMLRejectsATruncatedManagedBlock(t *testing.T) {
 	existing := []byte("# BEGIN gum managed mcp server\n[mcp_servers.gum]\ncommand = \"gum\"\n")
 
-	_, err := mergeCodexTOML(existing, DefaultToolset, nil)
+	_, err := mergeCodexTOML(existing, DefaultToolset, "gum", nil)
 	if err == nil || !strings.Contains(err.Error(), "missing end marker") {
 		t.Fatalf("mergeCodexTOML err = %v, want a missing-end-marker refusal", err)
 	}
@@ -183,7 +180,7 @@ func TestMergeCodexTOMLRejectsATruncatedManagedBlock(t *testing.T) {
 // target first, so the fallthrough exists only to keep the switch total: it
 // must produce a write with no path, which the planner then skips.
 func TestMCPWriteForUnknownTargetHasNoPath(t *testing.T) {
-	got := mcpWriteFor("emacs", ScopeUser, "/home", "/work", DefaultToolset, nil)
+	got := mcpWriteFor("emacs", ScopeUser, "/home", "/work", DefaultToolset, "gum", nil)
 
 	if got.path != "" {
 		t.Errorf("path = %q, want empty for an unknown target", got.path)
@@ -319,11 +316,7 @@ func TestInstallSurfacesFilesystemFailures(t *testing.T) {
 
 	t.Run("read_existing", func(t *testing.T) {
 		home := t.TempDir()
-		dir := filepath.Join(home, ".claude")
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatalf("mkdir: %v", err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "mcp.json"), []byte("{}"), 0o000); err != nil {
+		if err := os.WriteFile(filepath.Join(home, ".claude.json"), []byte("{}"), 0o000); err != nil {
 			t.Fatalf("write: %v", err)
 		}
 
@@ -335,11 +328,7 @@ func TestInstallSurfacesFilesystemFailures(t *testing.T) {
 
 	t.Run("write", func(t *testing.T) {
 		home := t.TempDir()
-		dir := filepath.Join(home, ".claude")
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatalf("mkdir: %v", err)
-		}
-		lockDir(t, dir)
+		lockDir(t, home)
 
 		_, err := Install(Options{Target: TargetClaude, HomeDir: home, WorkDir: t.TempDir(), Features: []string{FeatureMCP}})
 		if err == nil {
@@ -416,7 +405,7 @@ func TestPathGuardsRejectUnsafeTargets(t *testing.T) {
 // line carried over from a file that had no content.
 func TestMergeCodexTOMLWritesTheBlockIntoAnEmptyFile(t *testing.T) {
 	for _, existing := range []string{"", "   \n\n\t"} {
-		got, err := mergeCodexTOML([]byte(existing), DefaultToolset, nil)
+		got, err := mergeCodexTOML([]byte(existing), DefaultToolset, "gum", nil)
 		if err != nil {
 			t.Fatalf("mergeCodexTOML(%q): %v", existing, err)
 		}

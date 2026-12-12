@@ -65,7 +65,19 @@ Restart Claude Desktop after editing the file.
 
 ## Claude Code
 
-Use a project `.mcp.json` or the user-level Claude Code MCP config.
+Claude Code reads user-scope MCP servers from `~/.claude.json` and
+project-scope servers from `.mcp.json` in the repo. It does not read
+`~/.claude/mcp.json`. The easiest path is `gum setup --target claude --yes`,
+which writes the right file with the absolute path to gum.
+
+To register it by hand, use the Claude Code CLI:
+
+```shell
+claude mcp add gum --scope user -- "$(command -v gum)" mcp --stdio
+claude mcp list
+```
+
+Or put this in a project `.mcp.json`:
 
 ```json
 {
