@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -56,16 +57,18 @@ func newSetupCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("setup: resolve working directory: %w", err)
 			}
+			gumBin := resolveGumBinary()
 			plan, err := agents.Install(agents.Options{
-				Target:   target,
-				Scope:    scope,
-				Features: parsedFeatures,
-				Toolset:  toolset,
-				MCPArgs:  mcpArgs,
-				Force:    force,
-				DryRun:   true,
-				HomeDir:  home,
-				WorkDir:  cwd,
+				Target:    target,
+				Scope:     scope,
+				Features:  parsedFeatures,
+				Toolset:   toolset,
+				MCPArgs:   mcpArgs,
+				GumBinary: gumBin,
+				Force:     force,
+				DryRun:    true,
+				HomeDir:   home,
+				WorkDir:   cwd,
 			})
 			if err != nil {
 				return err
@@ -80,7 +83,7 @@ func newSetupCmd() *cobra.Command {
 					Force:    force,
 				},
 				AgentPlan: plan,
-				Next:      setupNextSteps(),
+				Next:      setupNextSteps(doctorAuth(cmd).OK, normalizedTarget(target)),
 			}
 			if dryRun {
 				return writeSetupResult(cmd, format, result)
@@ -93,15 +96,16 @@ func newSetupCmd() *cobra.Command {
 				return errors.New("setup cancelled; pass --yes to run non-interactively")
 			}
 			plan, err = agents.Install(agents.Options{
-				Target:   target,
-				Scope:    scope,
-				Features: parsedFeatures,
-				Toolset:  toolset,
-				MCPArgs:  mcpArgs,
-				Force:    force,
-				DryRun:   false,
-				HomeDir:  home,
-				WorkDir:  cwd,
+				Target:    target,
+				Scope:     scope,
+				Features:  parsedFeatures,
+				Toolset:   toolset,
+				MCPArgs:   mcpArgs,
+				GumBinary: gumBin,
+				Force:     force,
+				DryRun:    false,
+				HomeDir:   home,
+				WorkDir:   cwd,
 			})
 			if err != nil {
 				return err
@@ -156,15 +160,16 @@ func newAgentsInstallCmd() *cobra.Command {
 				return fmt.Errorf("agents install: resolve working directory: %w", err)
 			}
 			plan, err := agents.Install(agents.Options{
-				Target:   target,
-				Scope:    scope,
-				Features: splitCSV(features),
-				Toolset:  toolset,
-				MCPArgs:  mcpArgs,
-				Force:    force,
-				DryRun:   dryRun,
-				HomeDir:  home,
-				WorkDir:  cwd,
+				Target:    target,
+				Scope:     scope,
+				Features:  splitCSV(features),
+				Toolset:   toolset,
+				MCPArgs:   mcpArgs,
+				GumBinary: resolveGumBinary(),
+				Force:     force,
+				DryRun:    dryRun,
+				HomeDir:   home,
+				WorkDir:   cwd,
 			})
 			if err != nil {
 				return err
@@ -327,14 +332,48 @@ func printSetupIntro(w io.Writer, req setupRequest) {
 	_, _ = fmt.Fprintf(w, "Agent target: %s\nScope: %s\nFeatures: %s\nToolset: %s\n\n", req.Target, req.Scope, strings.Join(req.Features, ","), req.Toolset)
 }
 
-func setupNextSteps() []string {
-	return []string{
-		"Create a Google OAuth desktop client in your own Google Cloud project.",
-		"Run `gum auth use-oauth-client --client-id <id> --secret-stdin`.",
-		"Run `gum login --service gmail,calendar,drive`.",
-		"Run `gum doctor`.",
-		"Restart your MCP client.",
+// setupNextSteps lists only what is still missing. authReady is true when gum
+// already has a usable credential source, so a user who has logged in is not
+// told to create an OAuth client again.
+func setupNextSteps(authReady bool, target string) []string {
+	var steps []string
+	if !authReady {
+		steps = append(steps,
+			"Create a Google OAuth desktop client in your own Google Cloud project.",
+			"Run `gum auth use-oauth-client --client-id <id> --secret-stdin` and paste the client secret (or pipe it in).",
+			"Run `gum login --service gmail,calendar,drive`.",
+		)
 	}
+	steps = append(steps, "Run `gum doctor` (its mcp check shows which clients have gum registered).")
+	if target == agents.TargetClaude || target == agents.TargetAll {
+		steps = append(steps, "Restart Claude Code or Claude Desktop, then confirm with `claude mcp list`.")
+	} else {
+		steps = append(steps, "Restart your MCP client.")
+	}
+	return steps
+}
+
+// resolveGumBinary returns the absolute path to write into MCP configs. A bare
+// "gum" is ambiguous because Charmbracelet's gum is a common PATH collision.
+// Prefer the PATH entry when it is this same binary (a stable symlink such as
+// /opt/homebrew/bin/gum survives upgrades); otherwise use the running binary.
+func resolveGumBinary() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	exeReal, err := filepath.EvalSymlinks(exe)
+	if err != nil {
+		exeReal = exe
+	}
+	if onPath, err := exec.LookPath("gum"); err == nil {
+		if abs, err := filepath.Abs(onPath); err == nil {
+			if real, err := filepath.EvalSymlinks(abs); err == nil && real == exeReal {
+				return abs
+			}
+		}
+	}
+	return exeReal
 }
 
 func printAgentPlan(w io.Writer, plan agents.Plan) {

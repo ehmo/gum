@@ -9,6 +9,7 @@ Runs a single pre-flight that reports the health of each gum subsystem:
   - cache:   confirms the per-profile cache dir exists and is writable
   - plugin:  lists installed plugins (a fast read-only walk of the plugin root)
   - config:  loads and validates the active profile's config.toml
+  - mcp:     reports which MCP clients have a gum server registered (informational)
 
 Exits non-zero if any subsystem is broken. Use --format=json for machine output.
 

@@ -139,14 +139,14 @@ func TestInstallRejectsUnmanagedCodexBlock(t *testing.T) {
 }
 
 func TestMergeMCPJSONPreservesExistingServersAndRejectsBadJSON(t *testing.T) {
-	raw, err := mergeMCPJSON([]byte(`{"mcpServers":{"other":{"command":"other"}}}`), DefaultToolset, []string{"--log-level", "debug"})
+	raw, err := mergeMCPJSON([]byte(`{"mcpServers":{"other":{"command":"other"}}}`), DefaultToolset, "gum", []string{"--log-level", "debug"})
 	if err != nil {
 		t.Fatalf("mergeMCPJSON: %v", err)
 	}
 	if !strings.Contains(string(raw), `"other"`) || !strings.Contains(string(raw), `"gum"`) || !strings.Contains(string(raw), `"--log-level"`) {
 		t.Fatalf("merged json=%s", raw)
 	}
-	if _, err := mergeMCPJSON([]byte(`{`), DefaultToolset, nil); err == nil {
+	if _, err := mergeMCPJSON([]byte(`{`), DefaultToolset, "gum", nil); err == nil {
 		t.Fatal("bad json err=nil")
 	}
 }
@@ -161,7 +161,7 @@ func TestPathBranchHelpers(t *testing.T) {
 		t.Fatalf("claude project skill root=%q", got)
 	}
 	for _, target := range []string{TargetCodex, TargetClaude, TargetCursor, TargetGemini} {
-		write := mcpWriteFor(target, ScopeProject, home, work, DefaultToolset, nil)
+		write := mcpWriteFor(target, ScopeProject, home, work, DefaultToolset, "gum", nil)
 		if write.path == "" || write.merge == nil {
 			t.Fatalf("mcpWriteFor(%s)=%#v", target, write)
 		}
@@ -225,5 +225,73 @@ func TestInstallSkipsExistingSkillUnlessForced(t *testing.T) {
 	body, _ := os.ReadFile(skillPath)
 	if string(body) != "keep" {
 		t.Fatalf("skill overwritten without force: %q", string(body))
+	}
+}
+
+// Claude Code reads user-scope MCP servers from ~/.claude.json, not
+// ~/.claude/mcp.json, and must keep every other key in that shared file.
+func TestInstallClaudeUserScopeWritesClaudeJSON(t *testing.T) {
+	home := t.TempDir()
+	work := t.TempDir()
+	existing := `{"numStartups":12345678901234567890,"mcpServers":{"other":{"command":"other"}}}`
+	if err := os.WriteFile(filepath.Join(home, ".claude.json"), []byte(existing), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := Install(Options{Target: TargetClaude, HomeDir: home, WorkDir: work, Features: []string{FeatureMCP}, GumBinary: "/opt/homebrew/bin/gum"})
+	if err != nil {
+		t.Fatalf("Install: %v", err)
+	}
+	if len(plan.Actions) != 1 || filepath.Base(plan.Actions[0].Path) != ".claude.json" {
+		t.Fatalf("actions = %#v, want one write to .claude.json", plan.Actions)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".claude", "mcp.json")); err == nil {
+		t.Fatal("wrote the unused ~/.claude/mcp.json")
+	}
+	raw, err := os.ReadFile(filepath.Join(home, ".claude.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		MCPServers map[string]struct {
+			Command string   `json:"command"`
+			Args    []string `json:"args"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.MCPServers["other"].Command != "other" {
+		t.Errorf("existing server lost: %s", raw)
+	}
+	if got := doc.MCPServers["gum"]; got.Command != "/opt/homebrew/bin/gum" || strings.Join(got.Args, " ") != "mcp --stdio" {
+		t.Errorf("gum entry = %#v", got)
+	}
+	if !strings.Contains(string(raw), "12345678901234567890") {
+		t.Errorf("large integer was rewritten: %s", raw)
+	}
+}
+
+func TestInstallClaudeProjectScopeWritesDotMCPJSON(t *testing.T) {
+	home := t.TempDir()
+	work := t.TempDir()
+	if _, err := Install(Options{Target: TargetClaude, Scope: ScopeProject, HomeDir: home, WorkDir: work, Features: []string{FeatureMCP}}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(work, ".mcp.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"command": "gum"`) {
+		t.Errorf("default command should stay the bare name: %s", raw)
+	}
+}
+
+func TestMergeCodexTOMLUsesCommand(t *testing.T) {
+	got, err := mergeCodexTOML(nil, DefaultToolset, "/opt/homebrew/bin/gum", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), `command = "/opt/homebrew/bin/gum"`) {
+		t.Errorf("toml = %s", got)
 	}
 }

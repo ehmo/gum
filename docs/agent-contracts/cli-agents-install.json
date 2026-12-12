@@ -47,7 +47,7 @@
     {
       "target": "claude",
       "kind": "mcp",
-      "path": "/private/tmp/gum-home/.claude/mcp.json",
+      "path": "/private/tmp/gum-home/.claude.json",
       "status": "would_write"
     },
     {

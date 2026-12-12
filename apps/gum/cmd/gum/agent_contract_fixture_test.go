@@ -21,7 +21,7 @@ const agentContractDir = "docs/agent-contracts"
 // The home is environment, not contract. A capture taken under a different
 // HOME still describes the same writes, and macOS resolves a temp dir through
 // /private, so the comparison keeps only the path below the home.
-var agentHomeRe = regexp.MustCompile(`"path": "[^"]*(/\.(?:agents|claude|codex|cursor|gemini)/)`)
+var agentHomeRe = regexp.MustCompile(`"path": "[^"]*(/\.(?:(?:agents|claude|codex|cursor|gemini)/|claude\.json"))`)
 
 // agentContractHome is the HOME the published install capture was taken
 // under. It appears in the regeneration command below and nowhere else; the
